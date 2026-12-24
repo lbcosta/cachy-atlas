@@ -160,9 +160,12 @@ def outside_pacman():
     files = [p for folder in (HOME / ".local/bin", Path("/usr/local/bin")) for p in folder.resolve().glob("*")]
     owners = start("pacman", "-Qo", *files).communicate()[0]
     owned = {line.split(" is owned by ")[0] for line in owners.splitlines()}
+    listed = [o["measure"].resolve() for o in found]  # links to these are not other programs
     for p in files:
         real = p.resolve()
-        if "node_modules" in real.parts or "uv" in real.parts or not real.exists() or str(p) in owned:
+        if "node_modules" in real.parts or any(real.is_relative_to(program) for program in listed):
+            continue
+        if not real.exists() or str(p) in owned:
             continue
         # Some self-updating programs keep several versions in one folder: count the whole folder.
         app_folder = HOME / ".local/share" / p.name

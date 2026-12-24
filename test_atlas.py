@@ -135,21 +135,54 @@ class NeededBy(unittest.TestCase):
 
 
 class OutsidePacman(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.home = Path(folder.name).resolve()
+
+    def file(self, path):
+        (self.home / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / path).touch()
+
+    def link(self, path, target):
+        (self.home / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.home / path).symlink_to(self.home / target)
+
+    def found(self, owners=""):
+        """What is found in the test home folder, when pacman gives this answer about the owners of the files."""
+        pacman = mock.Mock()
+        pacman.communicate.return_value = (owners, None)
+        with mock.patch.multiple(atlas, HOME=self.home, start=mock.Mock(return_value=pacman)), \
+                mock.patch.object(atlas.shutil, "which", return_value=None):
+            return sorted((o["name"], o["through"], o["path"]) for o in atlas.outside_pacman() if o["path"][0] == "~")
+
+    BY_HAND = "its own installer, or a file added by hand"
+
     def test_files_that_belong_to_a_package_are_left_out(self):
-        with tempfile.TemporaryDirectory() as folder:
-            home = Path(folder).resolve()
-            (home / "real-bin").mkdir()
-            (home / ".local").mkdir()
-            (home / ".local/bin").symlink_to(home / "real-bin")
-            for name in ("mine", "packaged"):
-                (home / "real-bin" / name).touch()
-            (home / "real-bin/broken").symlink_to(home / "missing")
-            pacman = mock.Mock()
-            pacman.communicate.return_value = (f"{home}/real-bin/packaged is owned by vim 9.1-1\n", None)
-            with mock.patch.multiple(atlas, HOME=home, start=mock.Mock(return_value=pacman)), \
-                    mock.patch.object(atlas.shutil, "which", return_value=None):
-                found = [o for o in atlas.outside_pacman() if o["path"].startswith("~")]
-        self.assertEqual([(o["name"], o["path"]) for o in found], [("mine", "~/real-bin/mine")])
+        self.link(".local/bin", "real-bin")
+        self.file("real-bin/mine")
+        self.file("real-bin/packaged")
+        self.link("real-bin/broken", "missing")
+        self.assertEqual(self.found(f"{self.home}/real-bin/packaged is owned by vim 9.1-1\n"),
+                         [("mine", self.BY_HAND, "~/real-bin/mine")])
+
+    def test_uv_with_its_own_installer_is_listed(self):
+        self.file(".local/bin/uv")
+        self.assertEqual(self.found(), [("uv", self.BY_HAND, "~/.local/bin/uv")])
+
+    def test_links_to_programs_already_found_are_not_listed_again(self):
+        self.file("go/bin/dlv")
+        self.link(".local/bin/dlv", "go/bin/dlv")
+        self.file(".local/share/uv/tools/ruff/bin/ruff")
+        self.link(".local/bin/ruff", ".local/share/uv/tools/ruff/bin/ruff")
+        self.file(".local/share/uv/python/cpython-3.13.13-linux/bin/python3.13")
+        self.link(".local/share/uv/python/cpython-3.13-linux", ".local/share/uv/python/cpython-3.13.13-linux")
+        self.link(".local/bin/python3.13", ".local/share/uv/python/cpython-3.13-linux/bin/python3.13")
+        self.file(".local/lib/node_modules/npm/bin/npm-cli.js")
+        self.link(".local/bin/npm", ".local/lib/node_modules/npm/bin/npm-cli.js")
+        self.assertEqual([(name, through) for name, through, _ in self.found()],
+                         [("Python 3.13.13", "uv python install"), ("dlv", "go install"), ("npm", "npm install -g"),
+                          ("ruff", "uv tool install")])
 
 
 class Page(unittest.TestCase):
