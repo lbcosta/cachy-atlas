@@ -81,6 +81,14 @@ def installed_by(pkg, explicit, when, cmd, end):
     return "you"
 
 
+def repository(info):
+    """Repository name. Pacman does not always record it: then the packager tells whose repository it was."""
+    if (repo := info.get("Installed From", "None")) != "None":
+        return repo
+    packager = info.get("Packager", "").lower()
+    return "CachyOS" if "@cachyos.org" in packager else "Arch" if "@archlinux.org" in packager else ""
+
+
 def read_packages():
     (installs, end), aur, packages = read_log(), set(run("pacman", "-Qqm").split()), {}
     for block in run("pacman", "-Qi").split("\n\n"):
@@ -92,7 +100,7 @@ def read_packages():
             "name": name, "desc": info.get("Description", ""), "bytes": float(value) * UNITS[unit],
             "by": installed_by(name, info["Install Reason"].startswith("Explicitly"), when, cmd, end),
             "when": when, "cmd": cmd,
-            "repo": "AUR" if name in aur else info.get("Installed From", "?"),
+            "repo": "AUR" if name in aur else repository(info),
             "required_by": [p for p in info.get("Required By", "").split() if p != "None"],
         }
     return packages
@@ -165,7 +173,11 @@ def who(p, packages):
 
 
 def through(p):
-    return "AUR, or a local package" if p["repo"] == "AUR" else f"pacman, {p['repo']} repository"
+    if p["repo"] == "AUR":
+        return "AUR, or a local package"
+    if p["repo"] in ("CachyOS", "Arch"):
+        return f"pacman, {p['repo']} repositories (which one was not recorded)"
+    return f"pacman, {p['repo']} repository" if p["repo"] else "pacman (the repository was not recorded)"
 
 
 def explain(p, packages):
@@ -184,7 +196,7 @@ def open_map(packages, outside):
         items.append({
             "name": p["name"], "desc": p["desc"], "bytes": round(p["bytes"]),
             "by": "system" if p["by"] == "update" else p["by"],
-            "via": "aur" if repo == "AUR" else "cachyos" if repo.startswith("cachyos") else "arch",
+            "via": "aur" if repo == "AUR" else "cachyos" if repo.lower().startswith("cachyos") else "arch",
             "who": who(p, packages), "through": through(p),
             "cmd": shorten(p["cmd"]) if p["by"] == "you" else "",
         })

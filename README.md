@@ -31,6 +31,7 @@ Requires Python 3.11 or newer, pacman and a browser. No other libraries.
 - **You or the system:** the pacman log (`/var/log/pacman.log`) has the date and command of every installation. Whatever was installed before the first pause after your home folder was created counts as coming from the CachyOS installer.
 - **Dependencies:** packages that pacman itself marks as installed for another package.
 - **Replacements during updates:** a package that replaced another one during `pacman -Syu` counts as coming from the system.
+- **Repository:** pacman records it for most packages. When it is missing, the packager tells whether the package came from CachyOS or Arch.
 - **Outside pacman:** npm (in `~/.local`), Go, Cargo, uv, Flatpak and loose files in `~/.local/bin` and `/usr/local/bin`.
 
 ## Limitations
