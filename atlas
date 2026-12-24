@@ -258,50 +258,74 @@ PAGE = r'''<!DOCTYPE html>
 <link rel="icon" href="data:image/svg+xml;base64,__ICON__">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--mut:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#d6d6d6,#3a3a3a);--soft:light-dark(#f1f1f1,#262626);
---blue:light-dark(#2370cd,#338ced);--blue-t:light-dark(#fff,#111);--orange:light-dark(#f47230,#e76624);--orange-t:light-dark(#191919,#111);--aqua:light-dark(#00b894,#00a888);--aqua-t:light-dark(#191919,#111);--gray:light-dark(#c4c7cb,#4a4e54);--gray-t:light-dark(#191919,#f4f4f4)}
+:root{color-scheme:light dark;--sea:light-dark(#e3edf2,#12222d);--shallow:light-dark(#f4f9fb,#1c313e);--deep:light-dark(#cddde5,#0a1720);--ink:light-dark(#12222d,#e6eff4);--mut:light-dark(#4a5d69,#9db0bc);--line:light-dark(#c4d4dc,#2c4250);
+--blue:light-dark(#2370cd,#338ced);--blue-t:light-dark(#fff,#0c1a23);--orange:light-dark(#e4611f,#e76624);--orange-t:#0c1a23;--aqua:light-dark(#00a383,#00a888);--aqua-t:#0c1a23;--gray:light-dark(#a7b2b9,#5a6872);--gray-t:light-dark(#0c1a23,#fff);
+--sans:"Fira Sans","Noto Sans",system-ui,sans-serif;--narrow:"Fira Sans Condensed","Noto Sans Condensed","Noto Sans",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Noto Sans","Helvetica Neue",Arial,sans-serif;display:flex;flex-direction:column}
-header{padding:14px 20px 12px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
-h1{font-size:26px;line-height:1.1;margin:0;font-weight:800;letter-spacing:-.01em}
-header p{margin:2px 0 0;font-size:14px;color:var(--mut)}
-.title{flex:1 1 300px}
-button,input{font:inherit;color:inherit}
+body{margin:0;background:var(--sea);color:var(--ink);font:16px/1.4 var(--sans);display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-.modes{display:flex;border:2px solid var(--ink)}
-.modes button{border:0;background:var(--bg);min-height:40px;padding:0 14px;cursor:pointer;font-weight:600;font-size:15px}
-.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-.check{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px;cursor:pointer}.check input{width:18px;height:18px;accent-color:var(--ink)}
-#search{min-height:44px;width:230px;border:2px solid var(--ink);background:var(--bg);padding:0 12px}
-main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;padding:0 20px 16px;min-height:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+header{padding:16px 24px 10px;display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
+.title{flex:1 1 280px}
+h1{font-size:30px;line-height:1.05;margin:0;font-weight:600;letter-spacing:-.015em}
+header p{margin:4px 0 0;font-size:15px;color:var(--mut)}
+.modes{display:flex;align-items:center;gap:10px;font-size:15px}
+.modes div{display:flex;background:var(--deep);border-radius:6px;padding:3px}
+.modes button{border:0;background:none;min-height:36px;padding:0 12px;border-radius:4px}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--sea);font-weight:500}
+.check{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px;cursor:pointer}.check input{width:18px;height:18px;margin:0;accent-color:var(--ink)}
+#search{min-height:42px;width:220px;border:1px solid var(--mut);border-radius:6px;background:var(--shallow);padding:0 12px}
+#search::placeholder{color:var(--mut);opacity:1}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:22px;padding:0 24px 18px 18px;min-height:0}
 #map{position:relative;overflow:hidden;min-height:0}
-.group{position:absolute;display:flex;gap:8px;align-items:center;border:0;background:none;padding:0 4px;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;cursor:pointer;text-align:left}
-.group span{font-weight:400;color:var(--mut)}.group:hover{text-decoration:underline}
-.group i,.key i,.row i{flex:none;width:12px;height:12px;background:var(--c)}
-.tile{position:absolute;border:0;border-radius:2px;background:var(--c);color:var(--ct);padding:3px 5px;overflow:hidden;text-align:left;line-height:1.15;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start}
-.tile:empty{padding:0}.tile b,.tile small{white-space:nowrap}.tile small{font-size:12px;opacity:.9}
-.tile.rest{background:none;color:var(--ink);border:1px dashed var(--mut)}
+#land{position:absolute;inset:0;transform-origin:0 0}
+/* Shallow water around each group, the way maps tint a coastline. */
+.coast{position:absolute;background:var(--shallow);border-radius:7px}
+.group{position:absolute;display:flex;gap:8px;align-items:baseline;border:0;background:none;padding:0 1px;font-size:18px;line-height:24px;font-weight:600;white-space:nowrap;text-align:left}
+.group b{font-weight:inherit;overflow:hidden;text-overflow:ellipsis}.group span{font-size:15px;font-weight:400;color:var(--mut)}.group:hover b{text-decoration:underline;text-underline-offset:3px}
+.arrow{flex:none;align-self:center;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.group:focus-visible{outline-offset:-2px}
+.tile{position:absolute;border:0;border-radius:2px;background:var(--c);color:var(--ct);padding:4px 5px;overflow:hidden;text-align:left;font-family:var(--narrow);line-height:1.1;display:flex;flex-direction:column;align-items:flex-start}
+.tile:empty{padding:0}.tile b{font-weight:600;white-space:nowrap}.tile small{font-size:13px;line-height:1.3;white-space:nowrap}
+.rest{background:none;color:var(--ink);padding:0;display:block}
+.rest b{position:absolute;left:3px;top:2px;font-size:15px;line-height:20px}
+.rest svg{position:absolute;inset:0;width:100%;height:100%}.rest path{fill:var(--c)}
 .tile:hover,.tile:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;z-index:2}
-.tile.selected{outline:4px solid var(--ink);outline-offset:-4px;z-index:3}
-.tile.dim{opacity:.13}
+.tile:focus-visible{outline-width:3px;outline-offset:-3px}
+.tile.selected{outline:3px solid var(--ink);outline-offset:-3px;z-index:3}
+.tile.dim,.dim{opacity:.16}
+#pin{position:absolute;width:28px;height:39px;margin:-38px 0 0 -14px;z-index:4;pointer-events:none;overflow:visible}
 .blue{--c:var(--blue);--ct:var(--blue-t)}.orange{--c:var(--orange);--ct:var(--orange-t)}.aqua{--c:var(--aqua);--ct:var(--aqua-t)}.gray{--c:var(--gray);--ct:var(--gray-t)}
-aside{overflow-y:auto;border-top:4px solid var(--ink);padding-top:12px}
-h2{font-size:20px;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}
-aside p{margin:0 0 12px;color:var(--mut);font-size:15px}
-dl{margin:0 0 16px}dt{font-size:14px;color:var(--mut);margin-top:10px}dd{margin:0;overflow-wrap:anywhere}code{font:14px/1.4 "Noto Sans Mono",monospace;background:var(--soft);padding:2px 5px;box-decoration-break:clone}
-.key,.row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 2px;text-align:left;cursor:pointer;min-height:44px;font-size:15px}
-.key:hover,.row:hover{background:var(--soft)}.key b,.row b{overflow-wrap:anywhere}.row b{font-weight:500}.key small{grid-column:2/4;color:var(--mut);font-size:14px}
+aside{display:flex;flex-direction:column;min-height:0;padding-top:4px}
+h2{font-size:18px;line-height:24px;margin:0;font-weight:600;overflow-wrap:anywhere}
+aside p{margin:2px 0 10px;color:var(--mut);font-size:15px}
+#legend{margin:6px -8px 0;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.key,.row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;border:0;border-radius:4px;background:none;padding:5px 8px;text-align:left;min-height:34px;font-size:15px}
+.key i,.row i{width:12px;height:12px;border-radius:2px;background:var(--c)}
+.key b,.row b{font-weight:400;overflow-wrap:anywhere}.key[aria-pressed=true]{background:var(--deep)}.key[aria-pressed=true] b{font-weight:600}
+.key:hover,.row:hover{background:var(--deep)}.key:focus-visible,.row:focus-visible{outline-offset:-3px}
 .size{color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
-.back{border:2px solid var(--ink);background:var(--bg);min-height:40px;padding:0 12px;font-weight:600;cursor:pointer;margin-bottom:14px}
-#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:7px 10px;font-size:14px;line-height:1.35;max-width:300px;z-index:9}#tip b{display:block}
-@media(max-width:860px){html,body{height:auto}main{grid-template-columns:minmax(0,1fr);padding-inline:16px}#map{height:72vh}header{padding-inline:16px}aside{overflow:visible}#search{flex:1 1 200px}}
+#panel{flex:1;overflow-y:auto;min-height:0;padding:14px 8px 0;margin:0 -8px}
+#panel .row{width:calc(100% + 16px);margin:0 -8px}
+dl{margin:12px 0 16px}dt{font-size:14px;color:var(--mut);margin-top:12px}dd{margin:0;overflow-wrap:anywhere}code{font:14px/1.5 "Noto Sans Mono",monospace;background:var(--deep);border-radius:3px;padding:2px 5px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.head{display:flex;gap:2px;align-items:flex-start}
+.back{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:-4px 0 -4px -6px;padding:0;border:0;border-radius:4px;background:none}.back:hover{background:var(--deep)}.back:focus-visible{outline-offset:-3px}
+.more{border:1px solid var(--mut);border-radius:6px;background:var(--shallow);min-height:36px;padding:0 12px;font-size:15px;margin:10px 0}.more:hover{border-color:var(--ink)}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--sea);border-radius:4px;padding:8px 11px;font-size:14px;line-height:1.35;max-width:300px;z-index:9}#tip b{display:block;font-size:15px;font-weight:600}
+@media(pointer:coarse){.key,.row,.more,.modes button{min-height:44px}.back{width:44px;height:44px;margin:-10px 0 -10px -12px}}
+@media(max-width:860px){html,body{height:auto}main{grid-template-columns:minmax(0,1fr);padding-inline:12px}#map{height:78vh}header{padding-inline:18px}aside{padding-inline:6px}#panel{overflow:visible;scroll-margin-top:8px}#search{flex:1 1 200px}}
+@media(max-width:480px){.modes span{display:none}.modes div{flex:1}.modes{flex:1 1 100%}.modes button{flex:1}}
+@media(forced-colors:active){.tile,.rest path,i{forced-color-adjust:none}}
 </style></head><body>
 <header><div class="title"><h1>Cachy Atlas</h1><p id="summary"></p></div>
-<div class="modes" role="group" aria-label="What the colors show"><button id="mode-by">Who installed it</button><button id="mode-via">Which installer</button></div>
+<div class="modes" role="group" aria-label="Group by"><span aria-hidden="true">Group by</span><div><button id="mode-by">Origin</button><button id="mode-via">Repository</button></div></div>
 <label class="check"><input type="checkbox" id="deps" checked>Dependencies</label>
 <input id="search" type="search" placeholder="Search" aria-label="Search by name or description"></header>
-<main><div id="map" role="group" aria-label="Map of packages by size. Use the arrow keys to move between blocks."></div><aside id="side" aria-live="polite"></aside></main>
+<main><div id="map" role="group" aria-label="Map of packages by size. Use the arrow keys to move between blocks."><div id="land"></div></div>
+<aside><h2>Repositories</h2><div id="legend"></div><div id="panel"></div></aside></main>
+<p id="status" class="sr" role="status"></p>
 <div id="tip" hidden></div>
 <script id="data" type="application/json">__DATA__</script>
 <script>
@@ -309,110 +333,191 @@ dl{margin:0 0 16px}dt{font-size:14px;color:var(--mut);margin-top:10px}dd{margin:
 const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const DATA=JSON.parse($('data').textContent), ITEMS=DATA.items.sort((a,b)=>b.bytes-a.bytes);
 ITEMS.forEach((x,i)=>x.id=i);
+// Position shows the group. Color always shows the repository, whatever the grouping.
 const GROUPS={
- by:[['you','You','orange','Installed by you, with or without pacman'],['system','Came with CachyOS','blue','Added by the installer or by an update'],['dependency','Dependencies','gray','Added because another program needs them']],
- via:[['cachyos','CachyOS repositories','blue','Through pacman'],['arch','Arch repositories','gray','Through pacman: core, extra and multilib'],['aur','AUR','aqua','Built from the AUR, or a local package'],['outside','Outside pacman','orange','npm, Go, uv, Flatpak and other installers']]};
+ by:[['you','You','Installed by you, with or without pacman'],['system','Came with CachyOS','Added by the installer or by an update'],['dependency','Dependencies','Added because another program needs them']],
+ via:[['cachyos','CachyOS repositories','Through pacman'],['arch','Arch repositories','Through pacman: core, extra and multilib'],['aur','AUR','Built from the AUR, or a local package'],['outside','Outside pacman','npm, Go, uv, Flatpak and other installers']]};
+const COLOR={cachyos:'blue',arch:'gray',aur:'aqua',outside:'orange'}, MIB=2**20;
 const num=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
-const size=b=>b>=2**30?num(b/2**30,1)+' GiB':b>=2**20?num(b/2**20)+' MiB':num(b/1024)+' KiB';
+const size=b=>b>=2**30?num(b/2**30,1)+' GiB':b>=MIB?num(b/MIB)+' MiB':num(b/1024)+' KiB';
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''), cap=s=>s[0].toUpperCase()+s.slice(1);
 const total=a=>a.reduce((s,x)=>s+x.bytes,0), count=n=>n===1?'1 item':num(n)+' items';
-let mode='by', zoom='', selected=-1, query='', rests=[];
-const color=x=>GROUPS[mode].find(g=>g[0]===x[mode])[2];
+let mode='by', zoom='', only='', smaller=false, selected=-1, query='', full=false, rests=[], lands={};
 const visible=()=>ITEMS.filter(x=>$('deps').checked||x.by!=='dependency');
 const matches=x=>norm(x.name+' '+x.desc).includes(query);
+const faded=x=>(query&&!matches(x))||(only&&x.via!==only);
+const still=matchMedia('(prefers-reduced-motion: reduce)'), narrow=matchMedia('(max-width: 860px)');
 
 // Squarified treemap: every entry has a weight w and gets a rectangle of proportional area.
-function layout(list,x,y,w,h){
-  const out=[], k=w*h/list.reduce((s,a)=>s+a.w,0); let i=0;
+// The arrangement (where each strip ends and its direction) is saved in plan, and followed if it is already there.
+function layout(list,x,y,w,h,plan=[]){
+  const out=[], k=w*h/list.reduce((s,a)=>s+a.w,0); let i=0, n=0;
   while(i<list.length){
-    const side=Math.min(w,h); let sum=0, worst=Infinity, j=i, max=0, min=Infinity;
-    for(;j<list.length;j++){const a=list[j].w*k, n=sum+a; max=Math.max(max,a); min=Math.min(min,a); const r=Math.max(side*side*max/(n*n),n*n/(side*side*min)); if(r>worst)break; worst=r; sum=n}
-    const depth=sum/side; let pos=0;
-    for(;i<j;i++){const len=list[i].w*k/depth; out.push(w>=h?{a:list[i],x,y:y+pos,w:depth,h:len}:{a:list[i],x:x+pos,y,w:len,h:depth}); pos+=len}
-    if(w>=h){x+=depth;w-=depth}else{y+=depth;h-=depth}
+    const set=plan[n], across=set?set.across:w>=h, side=across?h:w; let sum=0, worst=Infinity, j=i, max=0, min=Infinity;
+    if(set)for(;j<set.end;j++)sum+=list[j].w*k;
+    else for(;j<list.length;j++){const a=list[j].w*k, n=sum+a; max=Math.max(max,a); min=Math.min(min,a); const r=Math.max(side*side*max/(n*n),n*n/(side*side*min)); if(r>worst)break; worst=r; sum=n}
+    plan[n++]={end:j,across}; const depth=sum/side; let pos=0;
+    for(;i<j;i++){const len=list[i].w*k/depth; out.push(across?{a:list[i],x,y:y+pos,w:depth,h:len}:{a:list[i],x:x+pos,y,w:len,h:depth}); pos+=len}
+    if(across){x+=depth;w-=depth}else{y+=depth;h-=depth}
   }
   return out;
 }
-const HEAD=26, SMALLEST=190;
-function wrap(name,max){
-  const lines=['']; for(const p of name.match(/[^-_\/ ]+[-_\/ ]*|[-_\/ ]+/g)){if(p.trimEnd().length>max)return null; if((lines.at(-1)+p).trimEnd().length>max)lines.push(p);else lines[lines.length-1]+=p}
+const HEAD=32, GAP=20, EDGE=6, COAST=5, SMALLEST=190;
+const pen=document.createElement('canvas').getContext('2d'), widths=new Map();
+pen.font='600 100px '+getComputedStyle(document.documentElement).getPropertyValue('--narrow');
+function wide(text,f){if(!widths.has(text))widths.set(text,pen.measureText(text).width/100); return widths.get(text)*f}
+
+// Items too small for a block become islands: squares of their real area, in rows, with water in between.
+const restName=n=>num(n)+' smaller';
+function islands(list,w,k){
+  if(!list.length)return {list:[],h:0};
+  const text=wide(restName(list.length),15)+16, beside=text+40<w?text:0, out=[]; let x=beside, y=beside?5:25, row=0;
+  for(const a of list){
+    const s=Math.sqrt(a.bytes*k);
+    if(x+s>w-2){y+=row+2; row=0; x=y<23?beside:3}
+    row=Math.max(row,s); out.push({x:a,left:x,top:y+(row-s)/2,s}); x+=s+2;
+  }
+  return {list:out,h:Math.max(26,y+row+4)};
+}
+// Headings, water and islands take up room: compensate so that 1 MiB has the same area in every group.
+function chart(groups,W,H){
+  let k=.7*W*H/groups.reduce((s,o)=>s+o.bytes,0), rects, plan;
+  groups.forEach(o=>o.w=o.bytes*k);
+  for(let n=0;n<60;n++){
+    if(n<20)plan=[]; // then keep the arrangement and never shrink the islands, or it could alternate and never settle
+    rects=layout(groups,EDGE,0,W+GAP,H+GAP,plan); let free=0, bytes=0;
+    for(const r of rects){const o=r.a;
+      if(n<20){o.big=o.list.filter(x=>x.bytes*k>=SMALLEST); o.small=o.list.filter(x=>x.bytes*k<SMALLEST); o.solid=total(o.big)}
+      o.width=Math.max(1,r.w-GAP); o.isles=islands(o.small,o.width,k); if(n>=20)o.isles.h=o.hold=Math.max(o.hold??0,o.isles.h); o.height=Math.max(0,r.h-GAP-HEAD-o.isles.h);
+      o.extra=r.w*r.h-o.width*(r.h-GAP-HEAD-o.isles.h); free+=r.w*r.h-o.extra; bytes+=o.solid;
+    }
+    if(free>0&&bytes)k=free/bytes;
+    groups.forEach(o=>o.w=Math.max(1,(o.w+o.solid*k+o.extra)/2));
+  }
+  return rects;
+}
+function wrap(name,f,max){
+  const lines=['']; for(const p of name.match(/[^-_\/ ]+[-_\/ ]*|[-_\/ ]+/g)){if(wide(p.trimEnd(),f)>max)return null; if(wide((lines.at(-1)+p).trimEnd(),f)>max)lines.push(p);else lines[lines.length-1]+=p}
   return lines;
 }
 function label(name,bytes,w,h){
-  for(let f=Math.min(22,Math.max(12,Math.sqrt(w*h)/7));f>=11;f=f>12?Math.max(12,f-1):f-1){
-    const lines=wrap(name,Math.floor((w-11)/(f*.6))), tall=lines&&lines.length*f*1.15;
-    if(lines&&tall<=h-7)return `<b style="font-size:${f.toFixed(1)}px">${lines.map(esc).join('<br>')}</b>${h>tall+24&&w>62?`<small>${size(bytes)}</small>`:''}`;
+  for(let f=Math.min(26,Math.max(13,Math.sqrt(w*h)/6.5));f>=11;f=f>13?Math.max(13,f-1):f-1){
+    const lines=wrap(name,f,w-13), tall=lines&&lines.length*f*1.1;
+    if(lines&&tall<=h-9)return `<b style="font-size:${f.toFixed(1)}px">${lines.map(esc).join('<br>')}</b>${h>tall+28&&w>62?`<small>${size(bytes)}</small>`:''}`;
   }
   return '';
 }
+const box=(x,y,w,h)=>`left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${Math.max(1,w).toFixed(1)}px;height:${Math.max(1,h).toFixed(1)}px`;
+const ARROW='<svg class="arrow" viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10H3.500M9 4l-6 6 6 6"/></svg>';
+const PIN='<path fill="#fff" stroke="#12222d" stroke-width="2" d="M32 51C25 41.500 20 35 20 28a12 12 0 0 1 24 0c0 7-5 13.500-12 23z"/><circle cx="32" cy="28" r="5" fill="#12222d"/>';
 function draw(){
-  const el=$('map'), W=el.clientWidth, H=el.clientHeight, all=visible();
-  const groups=GROUPS[mode].map(g=>({g,list:all.filter(x=>x[mode]===g[0]&&x.bytes>0)})).filter(o=>o.list.length&&(!zoom||zoom===o.g[0]));
-  groups.forEach(o=>o.w=o.bytes=total(o.list)); groups.sort((a,b)=>b.bytes-a.bytes);
+  const el=$('land'), W=$('map').clientWidth-2*EDGE, H=$('map').clientHeight-EDGE, focus=focused();
+  const groups=GROUPS[mode].map(([key,name,text])=>({key,name,text,list:visible().filter(x=>x[mode]===key&&x.bytes>0)})).filter(o=>o.list.length&&(!zoom||zoom===o.key));
+  groups.forEach(o=>o.bytes=total(o.list)); groups.sort((a,b)=>b.bytes-a.bytes);
   if(!groups.length||W<50||H<50){el.innerHTML='';return}
-  const sum=total(groups); let rects, k;
-  // Group headings take up room: compensate so that 1 MiB has the same area in every group.
-  for(let n=0;n<8;n++){rects=layout(groups,0,0,W,H); const heads=rects.reduce((s,r)=>s+HEAD*r.w,0); k=(W*H-heads)/sum; rects.forEach(r=>r.a.w=r.a.bytes+HEAD*r.w/k)}
-  rests=[]; let html='';
+  const rects=chart(groups,W,H); let html='', pin=null; rests=[]; lands={};
   for(const r of rects){
-    const {g,list}=r.a;
-    html+=`<button class="group ${g[2]}" data-group="${g[0]}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${HEAD}px" title="${zoom?'Back to the whole map':'Zoom in'}"><i></i>${esc(g[1])}${r.w>g[1].length*9+90?` <span>${size(r.a.bytes)}</span>`:''}</button>`;
-    const big=list.filter(x=>x.bytes*k>=SMALLEST), small=list.filter(x=>x.bytes*k<SMALLEST), tiles=big.map(x=>({x,w:x.bytes}));
-    let height=r.h-HEAD, strip=[];
-    if(small.length){
-      const a={rest:rests.push(small)-1,w:total(small),n:small.length}, sh=height*a.w/r.a.bytes;
-      // Small items share a strip at the bottom. If it would be too thin, they become a regular block.
-      if(sh>=20&&big.length){height-=sh; strip=[{a,x:r.x,y:r.y+HEAD+height,w:r.w,h:sh}]}else{tiles.push(a); tiles.sort((m,n)=>n.w-m.w)}
+    const o=r.a, top=r.y+HEAD; lands[o.key]={x:r.x,y:r.y,w:o.width,h:r.h-GAP};
+    html+=`<div class="coast" style="${box(r.x-COAST,top-COAST,o.width+2*COAST,r.h-GAP-HEAD+2*COAST)}"></div><button class="group" data-group="${o.key}" style="${box(r.x,r.y,o.width,HEAD-COAST)}" title="${zoom?'Back to the whole map':esc(o.text)+'. Click to zoom in.'}"${zoom?` aria-label="${esc(o.name)}, ${size(o.bytes)}. Back to the whole map">${ARROW}`:'>'}<b>${esc(o.name)}</b>${o.width>o.name.length*10+80?`<span>${size(o.bytes)}</span>`:''}</button>`;
+    for(const t of o.big.length?layout(o.big.map(x=>({x,w:x.bytes})),r.x,top,o.width,o.height):[]){
+      const x=t.a.x; if(x.id===selected)pin={x:t.x+t.w-Math.min(t.w/2,24),y:t.y+t.h-Math.min(t.h/2,10)};
+      html+=`<button class="tile ${COLOR[x.via]}${faded(x)?' dim':''}${x.id===selected?' selected':''}" tabindex="-1" data-item="${x.id}" style="${box(t.x+1,t.y+1,t.w-2,t.h-2)}" aria-label="${esc(x.name)}, ${size(x.bytes)}">${label(x.name,x.bytes,t.w,t.h)}</button>`;
     }
-    for(const t of [...layout(tiles,r.x,r.y+HEAD,r.w,height),...strip]){
-      const st=`left:${(t.x+1).toFixed(1)}px;top:${(t.y+1).toFixed(1)}px;width:${Math.max(1,t.w-2).toFixed(1)}px;height:${Math.max(1,t.h-2).toFixed(1)}px`, a=t.a;
-      if(a.x){const x=a.x; html+=`<button class="tile ${g[2]}${query&&!matches(x)?' dim':''}${x.id===selected?' selected':''}" tabindex="-1" data-item="${x.id}" style="${st}" aria-label="${esc(x.name)}, ${size(x.bytes)}">${label(x.name,x.bytes,t.w,t.h)}</button>`}
-      else html+=`<button class="tile rest${query&&!rests[a.rest].some(matches)?' dim':''}" tabindex="-1" data-rest="${a.rest}" style="${st}" aria-label="${a.n} smaller items, ${size(a.w)}">${label('+'+a.n+' smaller',a.w,t.w,t.h)}</button>`;
+    if(o.small.length){
+      const y=top+o.height, paths={};
+      for(const i of o.isles.list){
+        const c=COLOR[i.x.via]+(faded(i.x)?' dim':''), s=i.s.toFixed(2); paths[c]=(paths[c]??'')+`M${i.left.toFixed(2)} ${i.top.toFixed(2)}h${s}v${s}h-${s}z`;
+        if(i.x.id===selected)pin={x:r.x+i.left+i.s/2,y:y+i.top+i.s/2};
+      }
+      html+=`<button class="tile rest" tabindex="-1" data-rest="${rests.push(o)-1}" style="${box(r.x,y,o.width,o.isles.h)}" aria-label="${restName(o.small.length)} items, ${size(total(o.small))}"><b>${restName(o.small.length)}</b><svg aria-hidden="true">${Object.entries(paths).map(([c,d])=>`<path class="${c}" d="${d}"/>`).join('')}</svg></button>`;
     }
   }
-  el.innerHTML=html; el.querySelector('.tile')?.setAttribute('tabindex','0');
+  if(pin)html+=`<svg id="pin" viewBox="18 14 28 39" aria-hidden="true" style="left:${pin.x.toFixed(1)}px;top:${pin.y.toFixed(1)}px">${PIN}</svg>`;
+  el.innerHTML=html; (el.querySelector('.tile.selected')??el.querySelector('.tile'))?.setAttribute('tabindex','0');
+  refocus(focus);
 }
-const LIMIT=150, BACK='<button class="back" data-back>Back</button>';
-const row=x=>`<button class="row ${color(x)}" data-item="${x.id}"><i></i><b>${esc(x.name)}</b><span class="size">${size(x.bytes)}</span></button>`;
-const rows=(title,text,a)=>`<h2>${esc(title)}</h2><p>${esc(text)}</p>${a.slice(0,LIMIT).map(row).join('')}${a.length>LIMIT?`<p style="margin-top:12px">And ${num(a.length-LIMIT)} more. Use the search to find them.</p>`:''}`;
-function side(){
-  const el=$('side'), all=visible(); el.scrollTop=0;
+// Redrawing replaces the buttons: find the one that had the focus and give it back.
+const focused=()=>{const a=document.activeElement, d=a?.dataset??{}, k=['item','group','rest','only'].find(k=>k in d), area=a?.closest('#map,#legend'); return k&&area?`#${area.id} [data-${k}="${d[k]}"]`:''};
+const refocus=q=>{if(q&&document.activeElement===document.body)document.querySelector(q)?.focus({preventScroll:true})};
+const LIMIT=150;
+const row=x=>`<button class="row ${COLOR[x.via]}" data-item="${x.id}"><i></i><b>${esc(x.name)}</b><span class="size">${size(x.bytes)}</span></button>`;
+const nameOf=(m,key)=>GROUPS[m].find(g=>g[0]===key)[1], textOf=(m,key)=>GROUPS[m].find(g=>g[0]===key)[2];
+function panel(){
+  const top=(name,to)=>to?`<div class="head"><button class="back" data-back title="${esc(to)}" aria-label="${esc(to)}">${ARROW}</button><h2>${esc(name)}</h2></div>`:`<h2>${esc(name)}</h2>`, all=visible();
   if(selected>=0){const x=ITEMS[selected];
-    el.innerHTML=`${BACK}<h2>${esc(x.name)}</h2><p>${esc(x.desc)}</p><dl><dt>Installed by</dt><dd>${esc(cap(x.who))}</dd><dt>Through</dt><dd>${esc(x.through)}</dd>${x.cmd?`<dt>Command used</dt><dd><code>${esc(x.cmd)}</code></dd>`:''}${x.path?`<dt>Location</dt><dd><code>${esc(x.path)}</code></dd>`:''}<dt>Size</dt><dd>${size(x.bytes)}</dd></dl>`;return}
-  if(query){const a=all.filter(matches); el.innerHTML=a.length?rows(count(a.length)+' found',size(total(a))+' in total.',a):`<h2>Nothing found</h2><p>${$('deps').checked?'No installed program has that name or description.':'Dependencies are hidden. Check the box to search them too.'}</p>`;return}
-  if(zoom){const g=GROUPS[mode].find(g=>g[0]===zoom), a=all.filter(x=>x[mode]===zoom); el.innerHTML=BACK+rows(g[1],`${count(a.length)}, ${size(total(a))}. ${g[3]}.`,a);return}
-  el.innerHTML=`<h2>What the colors show</h2><p>The bigger the block, the more space it takes. Click a block for details, or a group to zoom in.</p>`+GROUPS[mode].map(g=>{const a=all.filter(x=>x[mode]===g[0]);return a.length?`<button class="key ${g[2]}" data-group="${g[0]}"><i></i><b>${esc(g[1])}</b><span class="size">${size(total(a))}</span><small>${count(a.length)}. ${esc(g[3])}.</small></button>`:''}).join('');
+    return [`${top(x.name,'Back to the list')}${x.desc?`<p>${esc(x.desc)}</p>`:''}<dl><dt>Installed by</dt><dd>${esc(cap(x.who))}</dd><dt>Through</dt><dd>${esc(x.through)}</dd>${x.cmd?`<dt>Command used</dt><dd><code>${esc(x.cmd)}</code></dd>`:''}${x.path?`<dt>Location</dt><dd><code>${esc(x.path)}</code></dd>`:''}<dt>Size</dt><dd>${size(x.bytes)}</dd></dl>`,x.name]}
+  let a=smaller?rests[0]?.small??[]:query?all.filter(matches):zoom?all.filter(x=>x[mode]===zoom):all, to='', title, text;
+  if(only)a=a.filter(x=>x.via===only);
+  const from=only?` from ${nameOf('via',only)}`:'', sum=`${count(a.length)}${from}, ${size(total(a))}.`;
+  if(smaller){to='Back to '+nameOf(mode,zoom); title='Smaller items'; text=sum}
+  else if(query){title=a.length?count(a.length)+' found':'Nothing found'; text=a.length?`${size(total(a))} in total${from}.`:only?`Nothing${from} has that name or description. Click the repository again to search all of them.`:$('deps').checked?'No installed program has that name or description.':'Dependencies are hidden. Check the box to search them too.'}
+  else if(zoom){to='Back to the whole map'; title=nameOf(mode,zoom); text=only?sum:`${sum} ${textOf(mode,zoom)}.`}
+  else if(only){to='Show every repository'; title=nameOf('via',only); text=`${count(a.length)}, ${size(total(a))}. ${textOf('via',only)}.`}
+  else{title='Everything installed'; text='Largest first. Click a block or a row for details, or a group name to zoom in.'}
+  const list=full?a:a.slice(0,LIMIT);
+  return [`${top(title,to)}<p>${esc(text)}</p>${list.map(row).join('')}${a.length>list.length?`<button class="more" data-more>Show all ${num(a.length)}</button>`:''}`,query||zoom||only?title:''];
+}
+function side(){
+  const all=visible(), focus=focused();
+  $('legend').innerHTML=GROUPS.via.map(([key,name,text])=>{const a=all.filter(x=>x.via===key); return a.length?`<button class="key ${COLOR[key]}" data-only="${key}" aria-pressed="${only===key}" title="${esc(text)}"><i></i><b>${esc(name)}</b><span class="size">${size(total(a))}</span></button>`:''}).join('');
+  const [html,status]=panel(); $('panel').innerHTML=html; $('status').textContent=status; refocus(focus);
 }
 function render(){
   const all=visible(); $('summary').textContent=`${count(all.length)}, ${size(total(all))}. Read on ${DATA.read}.`;
   for(const m of ['by','via'])$('mode-'+m).setAttribute('aria-pressed',mode===m);
   $('tip').hidden=true; draw(); side();
 }
-for(const m of ['by','via'])$('mode-'+m).onclick=()=>{mode=m;zoom='';render()};
-$('deps').onchange=()=>{zoom='';selected=-1;render()};
-$('search').oninput=e=>{query=norm(e.target.value.trim());selected=-1;render()};
-const back=()=>{if(selected>=0)selected=-1;else zoom=''};
+// Changes the state, redraws, and shows what changed: a group grows to fill the map, or the pin drops.
+function go(change){
+  const was={zoom,selected,lands}, inPanel=$('panel').contains(document.activeElement), scroll=$('panel').scrollTop;
+  change(); full=false; render(); $('panel').scrollTop=0;
+  if(inPanel){
+    const old=was.selected>=0&&selected<0&&document.querySelector(`#map [data-item="${was.selected}"],#panel [data-item="${was.selected}"]`);
+    (old||document.querySelector('#panel [data-back]')||document.querySelector('#map [tabindex="0"]'))?.focus({preventScroll:!narrow.matches});
+  }
+  if(narrow.matches&&selected>=0&&selected!==was.selected)$('panel').scrollIntoView({behavior:still.matches?'auto':'smooth'});
+  if(still.matches)return;
+  const W=$('map').clientWidth, H=$('map').clientHeight, a=was.lands[zoom], b=lands[was.zoom], ease={duration:280,easing:'cubic-bezier(.2,.7,.2,1)'};
+  if(zoom&&!was.zoom&&a)$('land').animate([{transform:`translate(${a.x}px,${a.y}px) scale(${a.w/W},${a.h/H})`},{transform:'none'}],ease);
+  else if(!zoom&&was.zoom&&b)$('land').animate([{transform:`scale(${W/b.w},${H/b.h}) translate(${-b.x}px,${-b.y}px)`},{transform:'none'}],ease);
+  else if(selected!==was.selected)$('pin')?.animate([{transform:'translateY(-14px)',opacity:0},{transform:'none',opacity:1}],{...ease,duration:200});
+}
+for(const m of ['by','via'])$('mode-'+m).onclick=()=>go(()=>{mode=m;zoom='';smaller=false});
+$('deps').onchange=()=>go(()=>{zoom='';smaller=false;selected=-1});
+$('search').oninput=e=>go(()=>{query=norm(e.target.value.trim());smaller=false;selected=-1});
+const back=()=>{if(selected>=0)selected=-1;else if(smaller)smaller=false;else if(zoom)zoom='';else only=''};
 document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-item],[data-group],[data-rest],[data-back]'); if(!b)return;
-  if('back' in b.dataset)back();
-  else if(b.dataset.item)selected=+b.dataset.item;
-  else if(b.dataset.group){zoom=zoom===b.dataset.group?'':b.dataset.group;selected=-1}
-  else{const a=rests[b.dataset.rest]; if(zoom){$('side').innerHTML=BACK+rows(num(a.length)+' smaller items',size(total(a))+' in total.',a);return} zoom=a[0][mode];selected=-1}
-  render();
+  const b=e.target.closest('[data-item],[data-group],[data-rest],[data-back],[data-only],[data-more]'); if(!b)return;
+  const d=b.dataset;
+  if('more' in d){const n=LIMIT; full=true; side(); document.querySelectorAll('#panel .row')[n]?.focus({preventScroll:true}); return}
+  go(()=>{
+    if('back' in d)back();
+    else if(d.item){selected=+d.item; if(zoom&&ITEMS[selected][mode]!==zoom){zoom='';smaller=false}}
+    else if(d.only){only=only===d.only?'':d.only;selected=-1}
+    else if(d.group){zoom=zoom===d.group?'':d.group;smaller=false;selected=-1}
+    else{selected=-1; if(zoom)smaller=true; else zoom=rests[d.rest].key}
+  });
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'&&(selected>=0||zoom)){back();render();return}
+  if(e.key==='Escape'&&(selected>=0||zoom||only)){go(back);return}
   const t=e.target.closest?.('.tile'), d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key]; if(!t||!d)return;
   e.preventDefault(); const l=[...document.querySelectorAll('.tile')]; l[(l.indexOf(t)+d+l.length)%l.length].focus();
 });
-$('map').onpointermove=e=>{
-  const t=e.target.closest('.tile'), tip=$('tip'); if(!t||e.pointerType==='touch'){tip.hidden=true;return}
-  if(t.dataset.item){const x=ITEMS[t.dataset.item]; tip.innerHTML=`<b>${esc(x.name)}, ${size(x.bytes)}</b>${esc(cap(x.who))}`}
-  else{const a=rests[t.dataset.rest]; tip.innerHTML=`<b>${num(a.length)} smaller items, ${size(total(a))}</b>${zoom?'Click to list them':'Click to zoom into this group'}`}
-  tip.hidden=false; tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px'; tip.style.top=(e.clientY+18+tip.offsetHeight>innerHeight?e.clientY-tip.offsetHeight-10:e.clientY+18)+'px';
-};
+function tip(t,x,y,below){
+  const el=$('tip');
+  if(t.dataset.item){const i=ITEMS[t.dataset.item]; el.innerHTML=`<b>${esc(i.name)}, ${size(i.bytes)}</b>${esc(cap(i.who))}<br>Through ${esc(i.through)}`}
+  else{const o=rests[t.dataset.rest]; el.innerHTML=`<b>${num(o.small.length)} smaller items, ${size(total(o.small))}</b>${zoom?'Click to list them':'Click to zoom into this group'}`}
+  el.hidden=false; el.style.left=Math.max(8,Math.min(x,innerWidth-el.offsetWidth-8))+'px'; el.style.top=(below+el.offsetHeight>innerHeight?Math.max(8,y-el.offsetHeight-10):below)+'px';
+}
+$('map').onpointermove=e=>{const t=e.target.closest('.tile'); if(!t||e.pointerType==='touch'){$('tip').hidden=true;return} tip(t,e.clientX+14,e.clientY,e.clientY+18)};
 $('map').onpointerleave=()=>{$('tip').hidden=true};
-const resize=new ResizeObserver(draw); render(); resize.observe($('map'));
+$('map').addEventListener('focusin',e=>{
+  const t=e.target.closest('.tile'); if(!t)return;
+  document.querySelectorAll('.tile[tabindex="0"]').forEach(o=>o.tabIndex=-1); t.tabIndex=0;
+  if(t.matches(':focus-visible')){const r=t.getBoundingClientRect(); tip(t,r.left,r.top,r.bottom+8)}
+});
+$('map').addEventListener('focusout',()=>{$('tip').hidden=true});
+render(); new ResizeObserver(draw).observe($('map'));
 }
 </script></body></html>
 '''
