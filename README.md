@@ -34,6 +34,10 @@ Requires Python 3.11 or newer, pacman and a browser. No other libraries.
 - **Repository:** pacman records it for most packages. When it is missing, the packager tells whether the package came from CachyOS or Arch.
 - **Outside pacman:** npm (in `~/.local`), Go, Cargo, uv, Flatpak and loose files in `~/.local/bin` and `/usr/local/bin`.
 
+## Development
+
+`atlas` is the whole command and `map.html` is the page it fills in to build the map. Both have to stay in the same folder. To run the tests: `python3 -m unittest`
+
 ## Limitations
 
 - Dates refer to the last installation. If you remove a package that came with the system and install it again, it counts as yours.
