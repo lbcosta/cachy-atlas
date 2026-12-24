@@ -321,7 +321,7 @@ dl{margin:12px 0 16px}dt{font-size:14px;color:var(--mut);margin-top:12px}dd{marg
 </style></head><body>
 <header><div class="title"><h1>Cachy Atlas</h1><p id="summary"></p></div>
 <div class="modes" role="group" aria-label="Group by"><span aria-hidden="true">Group by</span><div><button id="mode-by">Origin</button><button id="mode-via">Repository</button></div></div>
-<label class="check"><input type="checkbox" id="deps" checked>Dependencies</label>
+<label class="check"><input type="checkbox" id="deps">Dependencies</label>
 <input id="search" type="search" placeholder="Search" aria-label="Search by name or description"></header>
 <main><div id="map" role="group" aria-label="Map of packages by size. Use the arrow keys to move between blocks."><div id="land"></div></div>
 <aside><h2>Repositories</h2><div id="legend"></div><div id="panel"></div></aside></main>
@@ -450,10 +450,10 @@ function panel(){
   if(only)a=a.filter(x=>x.via===only);
   const from=only?` from ${nameOf('via',only)}`:'', sum=`${count(a.length)}${from}, ${size(total(a))}.`;
   if(smaller){to='Back to '+nameOf(mode,zoom); title='Smaller items'; text=sum}
-  else if(query){title=a.length?count(a.length)+' found':'Nothing found'; text=a.length?`${size(total(a))} in total${from}.`:only?`Nothing${from} has that name or description. Click the repository again to search all of them.`:$('deps').checked?'No installed program has that name or description.':'Dependencies are hidden. Check the box to search them too.'}
+  else if(query){title=a.length?count(a.length)+' found':'Nothing found'; const more=$('deps').checked?0:ITEMS.filter(x=>x.by==='dependency'&&matches(x)&&(!only||x.via===only)).length; text=a.length?`${size(total(a))} in total${from}.${more?` ${num(more)} more in the hidden dependencies.`:''}`:only?`Nothing${from} has that name or description. Click the repository again to search all of them.`:$('deps').checked?'No installed program has that name or description.':'Dependencies are hidden. Check the box to search them too.'}
   else if(zoom){to='Back to the whole map'; title=nameOf(mode,zoom); text=only?sum:`${sum} ${textOf(mode,zoom)}.`}
   else if(only){to='Show every repository'; title=nameOf('via',only); text=`${count(a.length)}, ${size(total(a))}. ${textOf('via',only)}.`}
-  else{title='Everything installed'; text='Largest first. Click a block or a row for details, or a group name to zoom in.'}
+  else{title=$('deps').checked?'Everything installed':'Installed programs'; text='Largest first. Click a block or a row for details, or a group name to zoom in.'}
   const list=full?a:a.slice(0,LIMIT);
   return [`${top(title,to)}<p>${esc(text)}</p>${list.map(row).join('')}${a.length>list.length?`<button class="more" data-more>Show all ${num(a.length)}</button>`:''}`,query||zoom||only?title:''];
 }
@@ -463,7 +463,7 @@ function side(){
   const [html,status]=panel(); $('panel').innerHTML=html; $('status').textContent=status; refocus(focus);
 }
 function render(){
-  const all=visible(); $('summary').textContent=`${count(all.length)}, ${size(total(all))}. Read on ${DATA.read}.`;
+  const all=visible(); $('summary').textContent=`${count(all.length)}, ${size(total(all))}${$('deps').checked?'':' without dependencies'}. Read on ${DATA.read}.`;
   for(const m of ['by','via'])$('mode-'+m).setAttribute('aria-pressed',mode===m);
   $('tip').hidden=true; draw(); side();
 }

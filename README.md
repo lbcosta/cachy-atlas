@@ -12,7 +12,7 @@ It only reads your system. It never changes anything and never sends anything ov
 | `atlas firefox` | Explains a package or command: who installed it, when, from where and with which command |
 | `atlas --map` | Builds the map and opens it in your browser. The "Cachy Atlas" menu entry does the same |
 
-On the map, the size of each block is the space the program takes, its position shows who installed it, and its color shows which repository it came from. You can also group the blocks by repository. The map is rebuilt every time you open it, so it is always up to date.
+On the map, the size of each block is the space the program takes, its position shows who installed it, and its color shows which repository it came from. You can also group the blocks by repository. Dependencies start hidden: check the box to include them. The map is rebuilt every time you open it, so it is always up to date.
 
 ## Installation
 
