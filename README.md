@@ -38,3 +38,7 @@ Requires Python 3.11 or newer, pacman and a browser. No other libraries.
 - Dates refer to the last installation. If you remove a package that came with the system and install it again, it counts as yours.
 - Packages brought in by a metapackage may show up as yours. The command line tells you where they came from.
 - Browser and editor extensions are not listed.
+
+## License
+
+[MIT](LICENSE)
