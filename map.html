@@ -90,7 +90,7 @@ const num=(n,d=0)=>FORMATS[d].format(n);
 const size=b=>b>=2**30?num(b/2**30,1)+' GiB':b>=MIB?num(b/MIB)+' MiB':num(b/1024)+' KiB';
 const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''), cap=s=>s[0].toUpperCase()+s.slice(1);
 const total=a=>a.reduce((s,x)=>s+x.bytes,0), count=n=>n===1?'1 item':num(n)+' items';
-let mode='by', zoom='', only='', smaller=false, selected=-1, query='', full=false, rests=[], lands={};
+let mode='by', zoom='', only='', smaller=false, selected=-1, query='', full=false, drawn={};
 const visible=()=>ITEMS.filter(x=>$('deps').checked||x.by!=='dependency');
 const matches=x=>norm(x.name+' '+x.desc).includes(query);
 const faded=x=>(query&&!matches(x))||(only&&x.via!==only);
@@ -163,9 +163,9 @@ function draw(){
   const groups=GROUPS[mode].map(([key,name,text])=>({key,name,text,list:visible().filter(x=>x[mode]===key&&x.bytes>0)})).filter(o=>o.list.length&&(!zoom||zoom===o.key));
   groups.forEach(o=>o.bytes=total(o.list)); groups.sort((a,b)=>b.bytes-a.bytes);
   if(!groups.length||W<50||H<50){el.innerHTML='';return}
-  const rects=chart(groups,W,H); let html='', pin=null; rests=[]; lands={};
+  const rects=chart(groups,W,H); let html='', pin=null; drawn={};
   for(const r of rects){
-    const o=r.a, top=r.y+HEAD, name=esc(o.name); lands[o.key]={x:r.x,y:r.y,w:o.width,h:r.h-GAP};
+    const o=r.a, top=r.y+HEAD, name=esc(o.name); drawn[o.key]={x:r.x,y:r.y,w:o.width,h:r.h-GAP,small:o.small};
     const hint=zoom?`title="Back to the whole map" aria-label="${name}, ${size(o.bytes)}. Back to the whole map"`:`title="${esc(o.text)}. Click to zoom in."`;
     html+=`<div class="coast" style="${box(r.x-COAST,top-COAST,o.width+2*COAST,r.h-GAP-HEAD+2*COAST)}"></div><button class="group" data-group="${o.key}" style="${box(r.x,r.y,o.width,HEAD-COAST)}" ${hint}>${zoom?ARROW:''}<b>${name}</b>${o.width>o.name.length*10+80?`<span>${size(o.bytes)}</span>`:''}</button>`;
     for(const t of o.big.length?layout(o.big.map(x=>({x,w:x.bytes})),r.x,top,o.width,o.height):[]){
@@ -178,16 +178,16 @@ function draw(){
         const c=i.x.via+(faded(i.x)?' dim':''), s=i.s.toFixed(2); paths[c]=(paths[c]??'')+`M${i.left.toFixed(2)} ${i.top.toFixed(2)}h${s}v${s}h-${s}z`;
         if(i.x.id===selected)pin={x:r.x+i.left+i.s/2,y:y+i.top+i.s/2};
       }
-      html+=`<button class="tile rest" tabindex="-1" data-rest="${rests.push(o)-1}" style="${box(r.x,y,o.width,o.isles.h)}" aria-label="${restName(o.small.length)} items, ${size(total(o.small))}"><b>${restName(o.small.length)}</b><svg aria-hidden="true">${Object.entries(paths).map(([c,d])=>`<path class="${c}" d="${d}"/>`).join('')}</svg></button>`;
+      html+=`<button class="tile rest" tabindex="-1" data-rest="${o.key}" style="${box(r.x,y,o.width,o.isles.h)}" aria-label="${restName(o.small.length)} items, ${size(total(o.small))}"><b>${restName(o.small.length)}</b><svg aria-hidden="true">${Object.entries(paths).map(([c,d])=>`<path class="${c}" d="${d}"/>`).join('')}</svg></button>`;
     }
   }
   if(pin)html+=`<svg id="pin" viewBox="18 14 28 39" aria-hidden="true" style="left:${pin.x.toFixed(1)}px;top:${pin.y.toFixed(1)}px">${PIN}</svg>`;
   el.innerHTML=html; (el.querySelector('.tile.selected')??el.querySelector('.tile'))?.setAttribute('tabindex','0');
   refocus(focus);
 }
-// Redrawing replaces the buttons: find the one that had the focus and give it back.
+// Redrawing replaces the buttons: find the one that had the focus and give it back, or move to the map if it is gone.
 const focused=()=>{const a=document.activeElement, d=a?.dataset??{}, k=['item','group','rest','only'].find(k=>k in d), area=a?.closest('#map,#legend'); return k&&area?`#${area.id} [data-${k}="${d[k]}"]`:''};
-const refocus=q=>{if(q&&document.activeElement===document.body)document.querySelector(q)?.focus({preventScroll:true})};
+const refocus=q=>{if(q&&document.activeElement===document.body)(document.querySelector(q)??document.querySelector('#map [tabindex="0"]'))?.focus({preventScroll:true})};
 const LIMIT=150;
 const line=(attributes,via,name,bytes)=>`<button class="row ${via}" ${attributes}><i></i><b>${esc(name)}</b><span class="size">${size(bytes)}</span></button>`;
 const row=x=>line(`data-item="${x.id}"`,x.via,x.name,x.bytes);
@@ -196,7 +196,7 @@ function panel(){
   const top=(name,to)=>to?`<div class="head"><button class="back" data-back title="${esc(to)}" aria-label="${esc(to)}">${ARROW}</button><h2>${esc(name)}</h2></div>`:`<h2>${esc(name)}</h2>`, all=visible();
   if(selected>=0){const x=ITEMS[selected];
     return [`${top(x.name,'Back to the list')}${x.desc?`<p>${esc(x.desc)}</p>`:''}<dl><dt>Installed by</dt><dd>${esc(cap(x.who))}</dd><dt>Through</dt><dd>${esc(x.through)}</dd>${x.cmd?`<dt>Command used</dt><dd><code>${esc(x.cmd)}</code></dd>`:''}${x.path?`<dt>Location</dt><dd><code>${esc(x.path)}</code></dd>`:''}<dt>Size</dt><dd>${size(x.bytes)}</dd></dl>`,x.name]}
-  let a=smaller?rests[0]?.small??[]:query?all.filter(matches):zoom?all.filter(x=>x[mode]===zoom):all, to='', title, text;
+  let a=smaller?drawn[zoom]?.small??[]:query?all.filter(matches):zoom?all.filter(x=>x[mode]===zoom):all, to='', title, text;
   if(only)a=a.filter(x=>x.via===only);
   const from=only?` from ${nameOf('via',only)}`:'', sum=`${count(a.length)}${from}, ${size(total(a))}.`;
   if(smaller){to='Back to '+nameOf(mode,zoom); title='Smaller items'; text=sum}
@@ -219,7 +219,7 @@ function render(){
 }
 // Changes the state, redraws, and shows what changed: a group grows to fill the map, or the pin drops.
 function go(change){
-  const was={zoom,selected,lands}, inPanel=$('panel').contains(document.activeElement);
+  const was={zoom,selected,drawn}, inPanel=$('panel').contains(document.activeElement);
   change(); if(zoom!==was.zoom)smaller=false; full=false; render(); $('panel').scrollTop=0;
   if(inPanel){
     const old=was.selected>=0&&selected<0&&document.querySelector(`[data-item="${was.selected}"]`);
@@ -227,7 +227,7 @@ function go(change){
   }
   if(narrow.matches&&selected>=0&&selected!==was.selected)$('panel').scrollIntoView({behavior:still.matches?'auto':'smooth'});
   if(still.matches)return;
-  const W=$('map').clientWidth, H=$('map').clientHeight, a=was.lands[zoom], b=lands[was.zoom], ease={duration:280,easing:'cubic-bezier(.2,.7,.2,1)'};
+  const W=$('map').clientWidth, H=$('map').clientHeight, a=was.drawn[zoom], b=drawn[was.zoom], ease={duration:280,easing:'cubic-bezier(.2,.7,.2,1)'};
   if(zoom&&!was.zoom&&a)$('land').animate([{transform:`translate(${a.x}px,${a.y}px) scale(${a.w/W},${a.h/H})`},{transform:'none'}],ease);
   else if(!zoom&&was.zoom&&b)$('land').animate([{transform:`scale(${W/b.w},${H/b.h}) translate(${-b.x}px,${-b.y}px)`},{transform:'none'}],ease);
   else if(selected!==was.selected)$('pin')?.animate([{transform:'translateY(-14px)',opacity:0},{transform:'none',opacity:1}],{...ease,duration:200});
@@ -245,7 +245,7 @@ document.addEventListener('click',e=>{
     else if(d.item){selected=+d.item; if(zoom&&ITEMS[selected][mode]!==zoom)zoom=''}
     else if(d.only){only=only===d.only?'':d.only;selected=-1}
     else if(d.group){zoom=zoom===d.group?'':d.group;selected=-1}
-    else{selected=-1; if(zoom)smaller=true; else zoom=rests[d.rest].key}
+    else{selected=-1; if(zoom)smaller=true; else zoom=d.rest}
   });
 });
 document.addEventListener('keydown',e=>{
@@ -257,7 +257,7 @@ const hideTip=()=>{$('tip').hidden=true};
 function tip(t,x,y,below){
   const el=$('tip');
   if(t.dataset.item){const i=ITEMS[t.dataset.item]; el.innerHTML=`<b>${esc(i.name)}, ${size(i.bytes)}</b>${esc(cap(i.who))}<br>Through ${esc(i.through)}`}
-  else{const o=rests[t.dataset.rest]; el.innerHTML=`<b>${restName(o.small.length)} items, ${size(total(o.small))}</b>${zoom?'Click to list them':'Click to zoom into this group'}`}
+  else{const {small}=drawn[t.dataset.rest]; el.innerHTML=`<b>${restName(small.length)} items, ${size(total(small))}</b>${zoom?'Click to list them':'Click to zoom into this group'}`}
   el.hidden=false; el.style.left=Math.max(8,Math.min(x,innerWidth-el.offsetWidth-8))+'px'; el.style.top=(below+el.offsetHeight>innerHeight?Math.max(8,y-el.offsetHeight-10):below)+'px';
 }
 $('map').onpointermove=e=>{const t=e.target.closest('.tile'); if(!t||e.pointerType==='touch'){hideTip();return} tip(t,e.clientX+14,e.clientY,e.clientY+18)};
