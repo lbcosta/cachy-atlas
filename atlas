@@ -21,8 +21,8 @@ UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}
 EXTRAS = re.compile(r"/(etc|var|usr/include)/|/usr/(lib|share)/(pkgconfig|cmake|systemd)/|.*/__pycache__/"
                     r"|/usr/lib/(udev|kf6|kconf_update_bin|[^/]+\.d)/|/usr/share/(doc|man|info|licenses|locale|help|gtk-doc"
                     r"|bash-completion|fish/vendor_[^/]+|zsh/(site-functions|vendor-completions)|elvish|vim/vimfiles|icons|pixmaps"
-                    r"|applications|metainfo|libalpm|dbus-1|polkit-1|config\.kcfg|kconf_update|kglobalaccel|qlogging-categories6|kio"
-                    r"|solid|fontconfig)/")
+                    r"|applications|metainfo|libalpm|dbus-1|polkit-1|config\.kcfg|kconf_update|kglobalaccel|knotifications6"
+                    r"|qlogging-categories6|kio|solid|fontconfig)/")
 
 
 def start(*cmd):
@@ -169,17 +169,18 @@ def main_folder(folders, names):
 
 
 def locations(name, files):
-    """Where a package is: its command, and the folder with the rest of the program.
+    """Where a package is: its command (or how many it has, if none is the main one) and the folder with the rest.
 
     Pacman spreads each package over the system and does not record a main folder, so this goes by the names.
     """
     commands = [f for f in files if f.startswith("/usr/bin/")]
     main = [f for f in commands if f[9:].lower() == name.lower()] or commands
-    found = main if len(main) == 1 else ["/usr/bin"] if main else []
-    names = {name.lower(), *(f[9:].lower() for f in main if len(main) == 1)}
+    command = main[0] if len(main) == 1 else ""
+    found = {"command": command, "commands": len(commands), "folder": ""}
+    names = {name.lower(), (command[9:] or name).lower()}
     every = Counter(f.rpartition("/")[0] for f in files if not f.startswith("/usr/bin/"))
     folders = Counter({f: n for f, n in every.items() if not EXTRAS.match(f + "/")})
-    if not every or found and not folders:
+    if not every or commands and not folders:
         return found
     folder = main_folder(folders or every, names)
     if folder.count("/") < 3 and not folder.startswith("/opt/"):  # shared by many programs: look for a better one
@@ -190,9 +191,9 @@ def locations(name, files):
                 named["/".join(parts[:depth])] += n
         if named:
             folder = named.most_common(1)[0][0]
-        elif found:  # next to a command, a shared folder only matters if it has the libraries
-            return found + ["/usr/lib"] * any(re.match(r"/usr/lib/lib[^/]+\.so", f) for f in files)
-    return found + [folder]
+        elif commands:  # next to a command, a shared folder only matters if it has the libraries
+            folder = "/usr/lib" if any(re.match(r"/usr/lib/lib[^/]+\.so", f) for f in files) else ""
+    return {**found, "folder": folder}
 
 
 def disk_usage(p):
@@ -204,19 +205,21 @@ def disk_usage(p):
 def outside_pacman():
     found = []
 
-    def add(name, through, path, measure=None):
-        found.append({"name": name, "through": through, "path": str(path).replace(str(HOME), "~"),
+    def add(name, through, path, measure=None, command="", folder=""):
+        short = [str(p).replace(str(HOME), "~") for p in (path, command, folder)]
+        found.append({"name": name, "through": through, "path": short[0], "command": short[1], "folder": short[2],
                       "measure": measure or path})
 
     base = HOME / ".local/lib/node_modules"
     for p in [*base.glob("[!@.]*"), *base.glob("@*/*")]:
-        add(str(p.relative_to(base)), "npm install -g", p)
+        add(str(p.relative_to(base)), "npm install -g", p, folder=p)
     for folder, through in ((HOME / "go/bin", "go install"), (HOME / ".cargo/bin", "cargo install"),
                             (HOME / ".local/share/uv/python", "uv python install"),
                             (HOME / ".local/share/uv/tools", "uv tool install")):
         for p in folder.glob("[!.]*"):
             if not p.is_symlink():
-                add(re.sub(r"^cpython-([\d.]+)-.*", r"Python \1", p.name), through, p)
+                add(re.sub(r"^cpython-([\d.]+)-.*", r"Python \1", p.name), through, p,
+                    **{"folder" if p.is_dir() else "command": p})
     # Pacman reads its whole database on each call, so ask about every file at once. It answers with resolved folders.
     files = [p for folder in (HOME / ".local/bin", Path("/usr/local/bin")) for p in folder.resolve().glob("*")]
     owners = start("pacman", "-Qo", *files).communicate()[0]
@@ -230,13 +233,14 @@ def outside_pacman():
             continue
         # Some self-updating programs keep several versions in one folder: count the whole folder.
         app_folder = HOME / ".local/share" / p.name
-        add(p.name, "its own installer, or a file added by hand", real,
-            app_folder if real.is_relative_to(app_folder) else None)
+        versions = real.is_relative_to(app_folder)
+        add(p.name, "its own installer, or a file added by hand", real, app_folder if versions else None,
+            command=p, folder=app_folder if versions else real.parent if p.is_symlink() else "")
     if shutil.which("flatpak"):
         for line in run("flatpak", "list", "--app", "--columns=application,origin").splitlines():
             app, _, origin = line.partition("\t")
             path = run("flatpak", "info", "--show-location", app)
-            add(app, f"flatpak ({origin})", Path(path) if path else "")
+            add(app, f"flatpak ({origin})", Path(path) if path else "", folder=path)
     return found
 
 
@@ -271,12 +275,12 @@ def open_map(packages, outside):
             "name": p["name"], "desc": p["desc"], "bytes": round(p["bytes"]),
             "by": "system" if p["by"] == "update" else p["by"], "via": p["via"],
             "who": who(p, packages), "through": p["through"], "cmd": shorten(p["cmd"]),
-            "paths": locations(p["name"], files[p["name"]]),
+            **locations(p["name"], files[p["name"]]),
         })
     for o in outside:
         items.append({"name": o["name"], "desc": "", "bytes": disk_usage(o["measure"]) if o["measure"] else 0,
                       "by": "you", "via": "outside", "who": "you (the date is not recorded)", "through": o["through"],
-                      "cmd": "", "paths": [o["path"]] if o["path"] else []})
+                      "cmd": "", "command": o["command"], "folder": o["folder"]})
     data = json.dumps({"read": datetime.now().strftime("%-d %b %Y at %H:%M"), "items": items}, ensure_ascii=False)
     icon = base64.b64encode(ICON.read_bytes()).decode() if ICON.exists() else ""
     MAP.parent.mkdir(parents=True, exist_ok=True)

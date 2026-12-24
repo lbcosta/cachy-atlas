@@ -135,8 +135,8 @@ class NeededBy(unittest.TestCase):
 
 
 class Locations(unittest.TestCase):
-    def check(self, name, files, *expected):
-        self.assertEqual(atlas.locations(name, files), list(expected))
+    def check(self, name, files, command="", folder="", commands=1):
+        self.assertEqual(atlas.locations(name, files), {"command": command, "commands": commands, "folder": folder})
 
     def test_command_alone(self):
         self.check("ripgrep", ["/usr/bin/rg", "/usr/share/fish/vendor_completions.d/rg.fish", "/usr/share/man/man1/rg.1.gz"],
@@ -144,33 +144,34 @@ class Locations(unittest.TestCase):
 
     def test_command_and_its_own_folder(self):
         self.check("code", ["/usr/bin/code", "/usr/bin/code-url", "/usr/lib/code/a/1.js", "/usr/lib/code/a/2.js",
-                            "/usr/share/licenses/code/LICENSE"], "/usr/bin/code", "/usr/lib/code")
+                            "/usr/share/licenses/code/LICENSE"], "/usr/bin/code", "/usr/lib/code", commands=2)
 
     def test_folder_in_opt(self):
-        self.check("brave-bin", ["/opt/brave-bin/locales/a", "/opt/brave-bin/locales/b", "/opt/brave-bin/brave", "/usr/bin/brave"],
-                   "/usr/bin/brave", "/opt/brave-bin")
+        self.check("brave-bin", ["/opt/brave-bin/locales/a", "/opt/brave-bin/locales/b", "/opt/brave-bin/brave",
+                                 "/usr/bin/brave"], "/usr/bin/brave", "/opt/brave-bin")
 
     def test_name_ignores_case(self):
-        self.check("networkmanager", ["/usr/bin/NetworkManager", "/usr/bin/nmcli", "/usr/lib/NetworkManager/a", "/usr/lib/libnm.so"],
-                   "/usr/bin/NetworkManager", "/usr/lib/NetworkManager")
+        self.check("networkmanager", ["/usr/bin/NetworkManager", "/usr/bin/nmcli", "/usr/lib/NetworkManager/a",
+                                      "/usr/lib/libnm.so"], "/usr/bin/NetworkManager", "/usr/lib/NetworkManager", commands=2)
 
     def test_many_commands_without_a_main_one(self):
-        self.check("coreutils", ["/usr/bin/cat", "/usr/bin/ls", "/usr/share/locale/pt_BR/LC_MESSAGES/coreutils.mo"], "/usr/bin")
+        self.check("coreutils", ["/usr/bin/cat", "/usr/bin/ls", "/usr/share/locale/pt_BR/LC_MESSAGES/coreutils.mo"],
+                   commands=2)
 
     def test_library(self):
-        self.check("libxcb", ["/usr/include/xcb/xcb.h", "/usr/lib/libxcb.so", "/usr/lib/libxcb.so.1", "/usr/lib/pkgconfig/xcb.pc"],
-                   "/usr/lib")
+        self.check("libxcb", ["/usr/include/xcb/xcb.h", "/usr/lib/libxcb.so", "/usr/lib/libxcb.so.1",
+                              "/usr/lib/pkgconfig/xcb.pc"], folder="/usr/lib", commands=0)
         self.check("cryptsetup", ["/usr/bin/cryptsetup", "/usr/lib/libcryptsetup.so"], "/usr/bin/cryptsetup", "/usr/lib")
 
     def test_kernel_shows_its_version(self):
         self.check("linux", ["/usr/lib/modules/7.4.0/kernel/drivers/a.ko", "/usr/lib/modules/7.4.0/kernel/drivers/b.ko"],
-                   "/usr/lib/modules/7.4.0")
+                   folder="/usr/lib/modules/7.4.0", commands=0)
 
     def test_only_settings(self):
-        self.check("mirrorlist", ["/etc/pacman.d/mirrorlist"], "/etc/pacman.d")
+        self.check("mirrorlist", ["/etc/pacman.d/mirrorlist"], folder="/etc/pacman.d", commands=0)
 
     def test_package_without_files(self):
-        self.check("base", [])
+        self.check("base", [], commands=0)
 
 
 class OutsidePacman(unittest.TestCase):
@@ -187,13 +188,13 @@ class OutsidePacman(unittest.TestCase):
         (self.home / path).parent.mkdir(parents=True, exist_ok=True)
         (self.home / path).symlink_to(self.home / target)
 
-    def found(self, owners=""):
+    def found(self, owners="", keys=("name", "through", "path")):
         """What is found in the test home folder, when pacman gives this answer about the owners of the files."""
         pacman = mock.Mock()
         pacman.communicate.return_value = (owners, None)
         with mock.patch.multiple(atlas, HOME=self.home, start=mock.Mock(return_value=pacman)), \
                 mock.patch.object(atlas.shutil, "which", return_value=None):
-            return sorted((o["name"], o["through"], o["path"]) for o in atlas.outside_pacman() if o["path"][0] == "~")
+            return sorted(tuple(o[k] for k in keys) for o in atlas.outside_pacman() if o["path"][0] == "~")
 
     BY_HAND = "its own installer, or a file added by hand"
 
@@ -222,6 +223,20 @@ class OutsidePacman(unittest.TestCase):
         self.assertEqual([(name, through) for name, through, _ in self.found()],
                          [("Python 3.13.13", "uv python install"), ("dlv", "go install"), ("npm", "npm install -g"),
                           ("ruff", "uv tool install")])
+
+    def test_command_and_folder(self):
+        self.file("go/bin/dlv")
+        self.file(".local/lib/node_modules/npm/index.js")
+        self.file(".local/bin/loose")
+        self.file(".local/share/claude/versions/2.1")
+        self.link(".local/bin/claude", ".local/share/claude/versions/2.1")
+        self.file("project/atlas")
+        self.link(".local/bin/atlas", "project/atlas")
+        self.assertEqual(self.found(keys=("name", "command", "folder")),
+                         [("atlas", "~/.local/bin/atlas", "~/project"),
+                          ("claude", "~/.local/bin/claude", "~/.local/share/claude"),
+                          ("dlv", "~/go/bin/dlv", ""), ("loose", "~/.local/bin/loose", ""),
+                          ("npm", "", "~/.local/lib/node_modules/npm")])
 
 
 class Page(unittest.TestCase):
