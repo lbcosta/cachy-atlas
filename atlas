@@ -6,6 +6,7 @@
   atlas --map     open a map of everything installed in your browser
 """
 import base64, json, os, re, shutil, subprocess, sys
+from collections import Counter, defaultdict
 from datetime import datetime
 from pathlib import Path
 
@@ -16,6 +17,12 @@ ICON = FOLDER / "cachyatlas.svg"
 PAGE = FOLDER / "map.html"
 MAP = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "cachy-atlas/map.html"
 UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}
+# Folders for what comes along with a program (settings, manuals, translations...): they do not tell where it is.
+EXTRAS = re.compile(r"/(etc|var|usr/include)/|/usr/(lib|share)/(pkgconfig|cmake|systemd)/|.*/__pycache__/"
+                    r"|/usr/lib/(udev|kf6|kconf_update_bin|[^/]+\.d)/|/usr/share/(doc|man|info|licenses|locale|help|gtk-doc"
+                    r"|bash-completion|fish/vendor_[^/]+|zsh/(site-functions|vendor-completions)|elvish|vim/vimfiles|icons|pixmaps"
+                    r"|applications|metainfo|libalpm|dbus-1|polkit-1|config\.kcfg|kconf_update|kglobalaccel|qlogging-categories6|kio"
+                    r"|solid|fontconfig)/")
 
 
 def start(*cmd):
@@ -134,6 +141,60 @@ def needed_by(name, packages):
     return [p for p in queue[1:] if packages[p]["by"] != "dependency"]
 
 
+def read_files():
+    """package -> its files, without the folders"""
+    files = defaultdict(list)
+    for line in run("pacman", "-Ql").splitlines():
+        if not line.endswith("/"):
+            name, _, path = line.partition(" ")
+            files[name].append(path)
+    return files
+
+
+def main_folder(folders, names):
+    """Goes down from / while one folder has at least half of the files. Stops early at a folder with one of the names."""
+    here, inside = "", folders
+    while inside:
+        depth, below = here.count("/") + 2, Counter()
+        for folder, n in inside.items():
+            if folder != here:
+                below["/".join(folder.split("/", depth)[:depth])] += n
+        best, n = below.most_common(1)[0] if below else ("", 0)
+        if not n or n * 2 < inside.total() and here not in ("", "/usr"):  # these two would not say much
+            break
+        here, inside = best, Counter({f: n for f, n in inside.items() if f == best or f.startswith(best + "/")})
+        if best.rpartition("/")[2].lower() in names or best.startswith(("/opt/", "/usr/lib/modules/")):
+            break
+    return here
+
+
+def locations(name, files):
+    """Where a package is: its command, and the folder with the rest of the program.
+
+    Pacman spreads each package over the system and does not record a main folder, so this goes by the names.
+    """
+    commands = [f for f in files if f.startswith("/usr/bin/")]
+    main = [f for f in commands if f[9:].lower() == name.lower()] or commands
+    found = main if len(main) == 1 else ["/usr/bin"] if main else []
+    names = {name.lower(), *(f[9:].lower() for f in main if len(main) == 1)}
+    every = Counter(f.rpartition("/")[0] for f in files if not f.startswith("/usr/bin/"))
+    folders = Counter({f: n for f, n in every.items() if not EXTRAS.match(f + "/")})
+    if not every or found and not folders:
+        return found
+    folder = main_folder(folders or every, names)
+    if folder.count("/") < 3 and not folder.startswith("/opt/"):  # shared by many programs: look for a better one
+        named = Counter()
+        for f, n in folders.items():
+            parts = f.split("/")
+            if depth := next((i for i, part in enumerate(parts, 1) if part.lower() in names), 0):
+                named["/".join(parts[:depth])] += n
+        if named:
+            folder = named.most_common(1)[0][0]
+        elif found:  # next to a command, a shared folder only matters if it has the libraries
+            return found + ["/usr/lib"] * any(re.match(r"/usr/lib/lib[^/]+\.so", f) for f in files)
+    return found + [folder]
+
+
 def disk_usage(p):
     if p.is_file():
         return p.stat().st_size
@@ -204,17 +265,18 @@ def explain(p, packages):
 
 
 def open_map(packages, outside):
-    items = []
+    items, files = [], read_files()
     for p in packages.values():
         items.append({
             "name": p["name"], "desc": p["desc"], "bytes": round(p["bytes"]),
             "by": "system" if p["by"] == "update" else p["by"], "via": p["via"],
             "who": who(p, packages), "through": p["through"], "cmd": shorten(p["cmd"]),
+            "paths": locations(p["name"], files[p["name"]]),
         })
     for o in outside:
         items.append({"name": o["name"], "desc": "", "bytes": disk_usage(o["measure"]) if o["measure"] else 0,
                       "by": "you", "via": "outside", "who": "you (the date is not recorded)", "through": o["through"],
-                      "cmd": "", "path": o["path"]})
+                      "cmd": "", "paths": [o["path"]] if o["path"] else []})
     data = json.dumps({"read": datetime.now().strftime("%-d %b %Y at %H:%M"), "items": items}, ensure_ascii=False)
     icon = base64.b64encode(ICON.read_bytes()).decode() if ICON.exists() else ""
     MAP.parent.mkdir(parents=True, exist_ok=True)

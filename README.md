@@ -32,6 +32,7 @@ Requires Python 3.11 or newer, pacman and a browser. No other libraries.
 - **Dependencies:** packages that pacman itself marks as installed for another package.
 - **Replacements during updates:** a package that replaced another one during `pacman -Syu` counts as coming from the system.
 - **Repository:** pacman records it for most packages. When it is missing, the packager tells whether the package came from CachyOS or Arch.
+- **Location:** pacman spreads the files of a package over the system, so the map shows its command and the folder with the rest of the program. Libraries, fonts and the like show the folder with most of their files.
 - **Outside pacman:** npm (in `~/.local`), Go, Cargo, uv, Flatpak and loose files in `~/.local/bin` and `/usr/local/bin`.
 
 ## Development

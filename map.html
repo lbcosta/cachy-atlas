@@ -195,7 +195,7 @@ const nameOf=(m,key)=>GROUPS[m].find(g=>g[0]===key)[1], textOf=(m,key)=>GROUPS[m
 function panel(){
   const top=(name,to)=>to?`<div class="head"><button class="back" data-back title="${esc(to)}" aria-label="${esc(to)}">${ARROW}</button><h2>${esc(name)}</h2></div>`:`<h2>${esc(name)}</h2>`, all=visible();
   if(selected>=0){const x=ITEMS[selected];
-    return [`${top(x.name,'Back to the list')}${x.desc?`<p>${esc(x.desc)}</p>`:''}<dl><dt>Installed by</dt><dd>${esc(cap(x.who))}</dd><dt>Through</dt><dd>${esc(x.through)}</dd>${x.cmd?`<dt>Command used</dt><dd><code>${esc(x.cmd)}</code></dd>`:''}${x.path?`<dt>Location</dt><dd><code>${esc(x.path)}</code></dd>`:''}<dt>Size</dt><dd>${size(x.bytes)}</dd></dl>`,x.name]}
+    return [`${top(x.name,'Back to the list')}${x.desc?`<p>${esc(x.desc)}</p>`:''}<dl><dt>Installed by</dt><dd>${esc(cap(x.who))}</dd><dt>Through</dt><dd>${esc(x.through)}</dd>${x.cmd?`<dt>Command used</dt><dd><code>${esc(x.cmd)}</code></dd>`:''}<dt>Location</dt>${x.paths.map(p=>`<dd><code>${esc(p)}</code></dd>`).join('')||`<dd>${x.via==='outside'?'Not recorded':'No files of its own, it only brings in other packages'}</dd>`}<dt>Size</dt><dd>${size(x.bytes)}</dd></dl>`,x.name]}
   let a=smaller?drawn[zoom]?.small??[]:query?all.filter(matches):zoom?all.filter(x=>x[mode]===zoom):all, to='', title, text;
   if(only)a=a.filter(x=>x.via===only);
   const from=only?` from ${nameOf('via',only)}`:'', sum=`${count(a.length)}${from}, ${size(total(a))}.`;

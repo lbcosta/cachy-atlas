@@ -134,6 +134,45 @@ class NeededBy(unittest.TestCase):
         self.assertEqual(atlas.needed_by("lib", self.packages(lib=["ghost", "APP"], APP=[])), ["APP"])
 
 
+class Locations(unittest.TestCase):
+    def check(self, name, files, *expected):
+        self.assertEqual(atlas.locations(name, files), list(expected))
+
+    def test_command_alone(self):
+        self.check("ripgrep", ["/usr/bin/rg", "/usr/share/fish/vendor_completions.d/rg.fish", "/usr/share/man/man1/rg.1.gz"],
+                   "/usr/bin/rg")
+
+    def test_command_and_its_own_folder(self):
+        self.check("code", ["/usr/bin/code", "/usr/bin/code-url", "/usr/lib/code/a/1.js", "/usr/lib/code/a/2.js",
+                            "/usr/share/licenses/code/LICENSE"], "/usr/bin/code", "/usr/lib/code")
+
+    def test_folder_in_opt(self):
+        self.check("brave-bin", ["/opt/brave-bin/locales/a", "/opt/brave-bin/locales/b", "/opt/brave-bin/brave", "/usr/bin/brave"],
+                   "/usr/bin/brave", "/opt/brave-bin")
+
+    def test_name_ignores_case(self):
+        self.check("networkmanager", ["/usr/bin/NetworkManager", "/usr/bin/nmcli", "/usr/lib/NetworkManager/a", "/usr/lib/libnm.so"],
+                   "/usr/bin/NetworkManager", "/usr/lib/NetworkManager")
+
+    def test_many_commands_without_a_main_one(self):
+        self.check("coreutils", ["/usr/bin/cat", "/usr/bin/ls", "/usr/share/locale/pt_BR/LC_MESSAGES/coreutils.mo"], "/usr/bin")
+
+    def test_library(self):
+        self.check("libxcb", ["/usr/include/xcb/xcb.h", "/usr/lib/libxcb.so", "/usr/lib/libxcb.so.1", "/usr/lib/pkgconfig/xcb.pc"],
+                   "/usr/lib")
+        self.check("cryptsetup", ["/usr/bin/cryptsetup", "/usr/lib/libcryptsetup.so"], "/usr/bin/cryptsetup", "/usr/lib")
+
+    def test_kernel_shows_its_version(self):
+        self.check("linux", ["/usr/lib/modules/7.4.0/kernel/drivers/a.ko", "/usr/lib/modules/7.4.0/kernel/drivers/b.ko"],
+                   "/usr/lib/modules/7.4.0")
+
+    def test_only_settings(self):
+        self.check("mirrorlist", ["/etc/pacman.d/mirrorlist"], "/etc/pacman.d")
+
+    def test_package_without_files(self):
+        self.check("base", [])
+
+
 class OutsidePacman(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
