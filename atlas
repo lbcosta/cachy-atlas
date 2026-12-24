@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Cachy Atlas: shows where every installed program came from. Read-only: it never changes your system.
+
+  atlas           list what you installed, newest first
+  atlas NAME      explain a package, a command or part of a name
+  atlas --map     open a map of everything installed in your browser
+"""
+import base64, json, os, re, shutil, subprocess, sys
+from datetime import datetime
+from pathlib import Path
+
+LOG = "/var/log/pacman.log"
+HOME = Path.home()
+ICON = Path(__file__).resolve().parent / "cachyatlas.svg"
+MAP = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "cachy-atlas/map.html"
+UNITS = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3}
+
+
+def run(*cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def pretty_date(iso):
+    return datetime.fromisoformat(iso).strftime("%-d %b %Y") if iso else "an unknown date"
+
+
+def pretty_size(b):
+    if b >= UNITS["GiB"]:
+        return f"{b / UNITS['GiB']:.1f} GiB"
+    return f"{b / UNITS['MiB']:.0f} MiB" if b >= UNITS["MiB"] else f"{b / 1024:.0f} KiB"
+
+
+def shorten(text, n=160):
+    return text if len(text) <= n else text[:n - 3] + "..."
+
+
+def read_log():
+    """(package -> (time of its last install, command that caused it), time the system installer finished)"""
+    installs, cmd, times = {}, "", []
+    with open(LOG, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if not (m := re.match(r"\[(\d{4}-\d\d-\d\dT\S+?)\] (.*)", line)):
+                continue
+            time, rest = m[1], m[2]
+            if not times or times[-1] != time:
+                times.append(time)
+            if m := re.match(r"\[PACMAN\] Running '(.*)'", rest):
+                cmd = m[1]
+            elif m := re.match(r"\[ALPM\] installed (\S+) ", rest):
+                installs[m[1]] = (time, cmd)
+    return installs, installer_end(times)
+
+
+def installer_end(times):
+    """Last log line written by the system installer: the one before the first 5-minute pause.
+
+    The installer creates the home folder after downloading the packages, so pauses only count
+    from then on. That way a slow connection is not mistaken for the end of the installation.
+    """
+    if not times:
+        return ""
+    stamps = [datetime.fromisoformat(t).timestamp() for t in times]
+    created = int(run("stat", "-c", "%W", str(HOME)) or 0)
+    if not stamps[0] <= created <= stamps[0] + 3 * 3600:
+        created = stamps[0]  # home folder kept from another system, or user added later
+    for i in range(len(times) - 1):
+        if stamps[i + 1] - max(stamps[i], created) > 300:
+            return times[i]
+    return times[-1]
+
+
+def installed_by(pkg, explicit, when, cmd, end):
+    if not explicit:
+        return "dependency"
+    if when and when <= end:
+        return "system"
+    # During a full upgrade, pacman may replace one package with another on its own.
+    if re.search(r" (-S\w*u\w*|-u|--sysupgrade)( |$)", cmd) and pkg not in cmd.split():
+        return "update"
+    return "you"
+
+
+def read_packages():
+    (installs, end), aur, packages = read_log(), set(run("pacman", "-Qqm").split()), {}
+    for block in run("pacman", "-Qi").split("\n\n"):
+        info = dict(re.findall(r"^(\S[^:]*?)\s*: (.*)$", block, re.M))
+        name = info["Name"]
+        when, cmd = installs.get(name, ("", ""))
+        value, unit = info["Installed Size"].split()
+        packages[name] = {
+            "name": name, "desc": info.get("Description", ""), "bytes": float(value) * UNITS[unit],
+            "by": installed_by(name, info["Install Reason"].startswith("Explicitly"), when, cmd, end),
+            "when": when, "cmd": cmd,
+            "repo": "AUR" if name in aur else info.get("Installed From", "?"),
+            "required_by": [p for p in info.get("Required By", "").split() if p != "None"],
+        }
+    return packages
+
+
+def needed_by(name, packages):
+    """Directly installed programs that need this package, starting with the ones that use it directly."""
+    seen, order, queue = {name}, [], [name]
+    while queue:
+        for p in packages[queue.pop(0)]["required_by"]:
+            if p in packages and p not in seen:
+                seen.add(p)
+                queue.append(p)
+                if packages[p]["by"] != "dependency":
+                    order.append(p)
+    return order
+
+
+def disk_usage(p):
+    if p.is_file():
+        return p.stat().st_size
+    return sum(f.lstat().st_size for f in p.rglob("*") if f.is_file() and not f.is_symlink())
+
+
+def outside_pacman():
+    found = []
+
+    def add(name, via, path, measure=None):
+        found.append({"name": name, "via": via, "path": str(path).replace(str(HOME), "~"), "measure": measure or path})
+
+    base = HOME / ".local/lib/node_modules"
+    for p in [*base.glob("[!@.]*"), *base.glob("@*/*")]:
+        add(str(p.relative_to(base)), "npm install -g", p)
+    for folder, via in ((HOME / "go/bin", "go install"), (HOME / ".cargo/bin", "cargo install"),
+                        (HOME / ".local/share/uv/python", "uv python install"),
+                        (HOME / ".local/share/uv/tools", "uv tool install")):
+        for p in folder.iterdir() if folder.is_dir() else ():
+            if not p.name.startswith(".") and not p.is_symlink():
+                add(re.sub(r"^cpython-([\d.]+)-.*", r"Python \1", p.name), via, p)
+    for folder in (HOME / ".local/bin", Path("/usr/local/bin")):
+        for p in folder.iterdir() if folder.is_dir() else ():
+            real = p.resolve()
+            if "node_modules" in real.parts or "uv" in real.parts or not real.exists() or run("pacman", "-Qoq", str(p)):
+                continue
+            # Some self-updating programs keep several versions in one folder: count the whole folder.
+            app_folder = HOME / ".local/share" / p.name
+            add(p.name, "its own installer, or a file added by hand", real,
+                app_folder if real.is_relative_to(app_folder) else None)
+    if shutil.which("flatpak"):
+        for line in run("flatpak", "list", "--app", "--columns=application,origin").splitlines():
+            app, _, origin = line.partition("\t")
+            path = run("flatpak", "info", "--show-location", app)
+            add(app, f"flatpak ({origin})", path, Path(path) if path else None)
+    return found
+
+
+def who(p, packages):
+    day = pretty_date(p["when"])
+    if p["by"] == "system":
+        return f"came with CachyOS, installed on {day}"
+    if p["by"] == "update":
+        return f"added by a system update on {day}"
+    if p["by"] == "you":
+        return f"you, on {day}"
+    names = needed_by(p["name"], packages)
+    if not names:
+        return f"dependency since {day}; nothing needs it now"
+    more = f" and {len(names) - 5} more" if len(names) > 5 else ""
+    return f"dependency since {day}; needed by {', '.join(names[:5])}{more}"
+
+
+def through(p):
+    return "AUR, or a local package" if p["repo"] == "AUR" else f"pacman, {p['repo']} repository"
+
+
+def explain(p, packages):
+    print(f"\n\033[1m{p['name']}\033[0m  {p['desc']}")
+    print(f"  Installed by:  {who(p, packages)}")
+    print(f"  Through:       {through(p)}")
+    if p["by"] == "you" and p["cmd"]:
+        print(f"  Command:       {shorten(p['cmd'], 110)}")
+    print(f"  Size:          {pretty_size(p['bytes'])}")
+
+
+def open_map(packages, outside):
+    items = []
+    for p in packages.values():
+        repo = p["repo"]
+        items.append({
+            "name": p["name"], "desc": p["desc"], "bytes": round(p["bytes"]),
+            "by": "system" if p["by"] == "update" else p["by"],
+            "via": "aur" if repo == "AUR" else "cachyos" if repo.startswith("cachyos") else "arch",
+            "who": who(p, packages), "through": through(p),
+            "cmd": shorten(p["cmd"]) if p["by"] == "you" else "",
+        })
+    for o in outside:
+        items.append({"name": o["name"], "desc": "", "bytes": disk_usage(o["measure"]) if o["measure"] else 0,
+                      "by": "you", "via": "outside", "who": "you (the date is not recorded)", "through": o["via"],
+                      "cmd": "", "path": o["path"]})
+    data = json.dumps({"read": datetime.now().strftime("%-d %b %Y at %H:%M"), "items": items}, ensure_ascii=False)
+    icon = base64.b64encode(ICON.read_bytes()).decode() if ICON.exists() else ""
+    MAP.parent.mkdir(parents=True, exist_ok=True)
+    MAP.write_text(PAGE.replace("__ICON__", icon).replace("__DATA__", data.replace("<", "\\u003c")), encoding="utf-8")
+    print(f"Map saved to {MAP}")
+    if "--no-open" not in sys.argv:
+        subprocess.Popen(["xdg-open", str(MAP)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    packages, outside = read_packages(), outside_pacman()
+    if arg == "--map":
+        open_map(packages, outside)
+        return 0
+
+    if not arg:
+        mine = sorted((p for p in packages.values() if p["by"] == "you"), key=lambda p: p["when"], reverse=True)
+        print(f"You installed {len(mine)} packages:")
+        for p in mine:
+            print(f"  {pretty_date(p['when']):>11}  {p['name']}{'  (AUR)' if p['repo'] == 'AUR' else ''}")
+        print(f"\nOutside pacman ({len(outside)}):")
+        for o in sorted(outside, key=lambda o: o["name"].lower()):
+            print(f"  {o['name']}  ({o['via']})")
+        return 0
+
+    found = False
+    if arg in packages:
+        explain(packages[arg], packages)
+        found = True
+    elif (path := shutil.which(arg)) and (owner := run("pacman", "-Qoq", path)):
+        print(f"The {arg} command is part of the {owner} package.")
+        explain(packages[owner], packages)
+        found = True
+    for o in outside:
+        if arg.lower() in o["name"].lower():
+            print(f"\n\033[1m{o['name']}\033[0m\n  Through:       {o['via']}\n  Location:      {o['path']}")
+            found = True
+    if not found:
+        similar = sorted(p for p in packages if arg.lower() in p)
+        print(f"'{arg}' is not installed." + (f" Similar names: {', '.join(similar[:15])}" if similar else ""))
+        return 1
+    return 0
+
+
+PAGE = r'''<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Cachy Atlas</title>
+<link rel="icon" href="data:image/svg+xml;base64,__ICON__">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191919);--ink:light-dark(#191919,#efefef);--mut:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#d6d6d6,#3a3a3a);--soft:light-dark(#f1f1f1,#262626);
+--blue:light-dark(#2370cd,#338ced);--blue-t:light-dark(#fff,#111);--orange:light-dark(#f47230,#e76624);--orange-t:light-dark(#191919,#111);--aqua:light-dark(#00b894,#00a888);--aqua-t:light-dark(#191919,#111);--gray:light-dark(#c4c7cb,#4a4e54);--gray-t:light-dark(#191919,#f4f4f4)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Noto Sans","Helvetica Neue",Arial,sans-serif;display:flex;flex-direction:column}
+header{padding:14px 20px 12px;display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center}
+h1{font-size:26px;line-height:1.1;margin:0;font-weight:800;letter-spacing:-.01em}
+header p{margin:2px 0 0;font-size:14px;color:var(--mut)}
+.title{flex:1 1 300px}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.modes{display:flex;border:2px solid var(--ink)}
+.modes button{border:0;background:var(--bg);min-height:40px;padding:0 14px;cursor:pointer;font-weight:600;font-size:15px}
+.modes button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.check{display:flex;gap:8px;align-items:center;min-height:44px;font-size:15px;cursor:pointer}.check input{width:18px;height:18px;accent-color:var(--ink)}
+#search{min-height:44px;width:230px;border:2px solid var(--ink);background:var(--bg);padding:0 12px}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;padding:0 20px 16px;min-height:0}
+#map{position:relative;overflow:hidden;min-height:0}
+.group{position:absolute;display:flex;gap:8px;align-items:center;border:0;background:none;padding:0 4px;font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;cursor:pointer;text-align:left}
+.group span{font-weight:400;color:var(--mut)}.group:hover{text-decoration:underline}
+.group i,.key i,.row i{flex:none;width:12px;height:12px;background:var(--c)}
+.tile{position:absolute;border:0;border-radius:2px;background:var(--c);color:var(--ct);padding:3px 5px;overflow:hidden;text-align:left;line-height:1.15;cursor:pointer;display:flex;flex-direction:column;align-items:flex-start}
+.tile:empty{padding:0}.tile b,.tile small{white-space:nowrap}.tile small{font-size:12px;opacity:.9}
+.tile.rest{background:none;color:var(--ink);border:1px dashed var(--mut)}
+.tile:hover,.tile:focus-visible{outline:2px solid var(--ink);outline-offset:-2px;z-index:2}
+.tile.selected{outline:4px solid var(--ink);outline-offset:-4px;z-index:3}
+.tile.dim{opacity:.13}
+.blue{--c:var(--blue);--ct:var(--blue-t)}.orange{--c:var(--orange);--ct:var(--orange-t)}.aqua{--c:var(--aqua);--ct:var(--aqua-t)}.gray{--c:var(--gray);--ct:var(--gray-t)}
+aside{overflow-y:auto;border-top:4px solid var(--ink);padding-top:12px}
+h2{font-size:20px;line-height:1.2;margin:0 0 4px;overflow-wrap:anywhere}
+aside p{margin:0 0 12px;color:var(--mut);font-size:15px}
+dl{margin:0 0 16px}dt{font-size:14px;color:var(--mut);margin-top:10px}dd{margin:0;overflow-wrap:anywhere}code{font:14px/1.4 "Noto Sans Mono",monospace;background:var(--soft);padding:2px 5px;box-decoration-break:clone}
+.key,.row{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;padding:9px 2px;text-align:left;cursor:pointer;min-height:44px;font-size:15px}
+.key:hover,.row:hover{background:var(--soft)}.key b,.row b{overflow-wrap:anywhere}.row b{font-weight:500}.key small{grid-column:2/4;color:var(--mut);font-size:14px}
+.size{color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.back{border:2px solid var(--ink);background:var(--bg);min-height:40px;padding:0 12px;font-weight:600;cursor:pointer;margin-bottom:14px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:7px 10px;font-size:14px;line-height:1.35;max-width:300px;z-index:9}#tip b{display:block}
+@media(max-width:860px){html,body{height:auto}main{grid-template-columns:minmax(0,1fr);padding-inline:16px}#map{height:72vh}header{padding-inline:16px}aside{overflow:visible}#search{flex:1 1 200px}}
+</style></head><body>
+<header><div class="title"><h1>Cachy Atlas</h1><p id="summary"></p></div>
+<div class="modes" role="group" aria-label="What the colors show"><button id="mode-by">Who installed it</button><button id="mode-via">Which installer</button></div>
+<label class="check"><input type="checkbox" id="deps" checked>Dependencies</label>
+<input id="search" type="search" placeholder="Search" aria-label="Search by name or description"></header>
+<main><div id="map" role="group" aria-label="Map of packages by size. Use the arrow keys to move between blocks."></div><aside id="side" aria-live="polite"></aside></main>
+<div id="tip" hidden></div>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const DATA=JSON.parse($('data').textContent), ITEMS=DATA.items.sort((a,b)=>b.bytes-a.bytes);
+ITEMS.forEach((x,i)=>x.id=i);
+const GROUPS={
+ by:[['you','You','orange','Installed by you, with or without pacman'],['system','Came with CachyOS','blue','Added by the installer or by an update'],['dependency','Dependencies','gray','Added because another program needs them']],
+ via:[['cachyos','CachyOS repositories','blue','Through pacman'],['arch','Arch repositories','gray','Through pacman: core, extra and multilib'],['aur','AUR','aqua','Built from the AUR, or a local package'],['outside','Outside pacman','orange','npm, Go, uv, Flatpak and other installers']]};
+const num=(n,d=0)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const size=b=>b>=2**30?num(b/2**30,1)+' GiB':b>=2**20?num(b/2**20)+' MiB':num(b/1024)+' KiB';
+const norm=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''), cap=s=>s[0].toUpperCase()+s.slice(1);
+const total=a=>a.reduce((s,x)=>s+x.bytes,0), count=n=>n===1?'1 item':num(n)+' items';
+let mode='by', zoom='', selected=-1, query='', rests=[];
+const color=x=>GROUPS[mode].find(g=>g[0]===x[mode])[2];
+const visible=()=>ITEMS.filter(x=>$('deps').checked||x.by!=='dependency');
+const matches=x=>norm(x.name+' '+x.desc).includes(query);
+
+// Squarified treemap: every entry has a weight w and gets a rectangle of proportional area.
+function layout(list,x,y,w,h){
+  const out=[], k=w*h/list.reduce((s,a)=>s+a.w,0); let i=0;
+  while(i<list.length){
+    const side=Math.min(w,h); let sum=0, worst=Infinity, j=i, max=0, min=Infinity;
+    for(;j<list.length;j++){const a=list[j].w*k, n=sum+a; max=Math.max(max,a); min=Math.min(min,a); const r=Math.max(side*side*max/(n*n),n*n/(side*side*min)); if(r>worst)break; worst=r; sum=n}
+    const depth=sum/side; let pos=0;
+    for(;i<j;i++){const len=list[i].w*k/depth; out.push(w>=h?{a:list[i],x,y:y+pos,w:depth,h:len}:{a:list[i],x:x+pos,y,w:len,h:depth}); pos+=len}
+    if(w>=h){x+=depth;w-=depth}else{y+=depth;h-=depth}
+  }
+  return out;
+}
+const HEAD=26, SMALLEST=190;
+function wrap(name,max){
+  const lines=['']; for(const p of name.match(/[^-_\/ ]+[-_\/ ]*|[-_\/ ]+/g)){if(p.trimEnd().length>max)return null; if((lines.at(-1)+p).trimEnd().length>max)lines.push(p);else lines[lines.length-1]+=p}
+  return lines;
+}
+function label(name,bytes,w,h){
+  for(let f=Math.min(22,Math.max(12,Math.sqrt(w*h)/7));f>=11;f=f>12?Math.max(12,f-1):f-1){
+    const lines=wrap(name,Math.floor((w-11)/(f*.6))), tall=lines&&lines.length*f*1.15;
+    if(lines&&tall<=h-7)return `<b style="font-size:${f.toFixed(1)}px">${lines.map(esc).join('<br>')}</b>${h>tall+24&&w>62?`<small>${size(bytes)}</small>`:''}`;
+  }
+  return '';
+}
+function draw(){
+  const el=$('map'), W=el.clientWidth, H=el.clientHeight, all=visible();
+  const groups=GROUPS[mode].map(g=>({g,list:all.filter(x=>x[mode]===g[0]&&x.bytes>0)})).filter(o=>o.list.length&&(!zoom||zoom===o.g[0]));
+  groups.forEach(o=>o.w=o.bytes=total(o.list)); groups.sort((a,b)=>b.bytes-a.bytes);
+  if(!groups.length||W<50||H<50){el.innerHTML='';return}
+  const sum=total(groups); let rects, k;
+  // Group headings take up room: compensate so that 1 MiB has the same area in every group.
+  for(let n=0;n<8;n++){rects=layout(groups,0,0,W,H); const heads=rects.reduce((s,r)=>s+HEAD*r.w,0); k=(W*H-heads)/sum; rects.forEach(r=>r.a.w=r.a.bytes+HEAD*r.w/k)}
+  rests=[]; let html='';
+  for(const r of rects){
+    const {g,list}=r.a;
+    html+=`<button class="group ${g[2]}" data-group="${g[0]}" style="left:${r.x}px;top:${r.y}px;width:${r.w}px;height:${HEAD}px" title="${zoom?'Back to the whole map':'Zoom in'}"><i></i>${esc(g[1])}${r.w>g[1].length*9+90?` <span>${size(r.a.bytes)}</span>`:''}</button>`;
+    const big=list.filter(x=>x.bytes*k>=SMALLEST), small=list.filter(x=>x.bytes*k<SMALLEST), tiles=big.map(x=>({x,w:x.bytes}));
+    let height=r.h-HEAD, strip=[];
+    if(small.length){
+      const a={rest:rests.push(small)-1,w:total(small),n:small.length}, sh=height*a.w/r.a.bytes;
+      // Small items share a strip at the bottom. If it would be too thin, they become a regular block.
+      if(sh>=20&&big.length){height-=sh; strip=[{a,x:r.x,y:r.y+HEAD+height,w:r.w,h:sh}]}else{tiles.push(a); tiles.sort((m,n)=>n.w-m.w)}
+    }
+    for(const t of [...layout(tiles,r.x,r.y+HEAD,r.w,height),...strip]){
+      const st=`left:${(t.x+1).toFixed(1)}px;top:${(t.y+1).toFixed(1)}px;width:${Math.max(1,t.w-2).toFixed(1)}px;height:${Math.max(1,t.h-2).toFixed(1)}px`, a=t.a;
+      if(a.x){const x=a.x; html+=`<button class="tile ${g[2]}${query&&!matches(x)?' dim':''}${x.id===selected?' selected':''}" tabindex="-1" data-item="${x.id}" style="${st}" aria-label="${esc(x.name)}, ${size(x.bytes)}">${label(x.name,x.bytes,t.w,t.h)}</button>`}
+      else html+=`<button class="tile rest${query&&!rests[a.rest].some(matches)?' dim':''}" tabindex="-1" data-rest="${a.rest}" style="${st}" aria-label="${a.n} smaller items, ${size(a.w)}">${label('+'+a.n+' smaller',a.w,t.w,t.h)}</button>`;
+    }
+  }
+  el.innerHTML=html; el.querySelector('.tile')?.setAttribute('tabindex','0');
+}
+const LIMIT=150, BACK='<button class="back" data-back>Back</button>';
+const row=x=>`<button class="row ${color(x)}" data-item="${x.id}"><i></i><b>${esc(x.name)}</b><span class="size">${size(x.bytes)}</span></button>`;
+const rows=(title,text,a)=>`<h2>${esc(title)}</h2><p>${esc(text)}</p>${a.slice(0,LIMIT).map(row).join('')}${a.length>LIMIT?`<p style="margin-top:12px">And ${num(a.length-LIMIT)} more. Use the search to find them.</p>`:''}`;
+function side(){
+  const el=$('side'), all=visible(); el.scrollTop=0;
+  if(selected>=0){const x=ITEMS[selected];
+    el.innerHTML=`${BACK}<h2>${esc(x.name)}</h2><p>${esc(x.desc)}</p><dl><dt>Installed by</dt><dd>${esc(cap(x.who))}</dd><dt>Through</dt><dd>${esc(x.through)}</dd>${x.cmd?`<dt>Command used</dt><dd><code>${esc(x.cmd)}</code></dd>`:''}${x.path?`<dt>Location</dt><dd><code>${esc(x.path)}</code></dd>`:''}<dt>Size</dt><dd>${size(x.bytes)}</dd></dl>`;return}
+  if(query){const a=all.filter(matches); el.innerHTML=a.length?rows(count(a.length)+' found',size(total(a))+' in total.',a):`<h2>Nothing found</h2><p>${$('deps').checked?'No installed program has that name or description.':'Dependencies are hidden. Check the box to search them too.'}</p>`;return}
+  if(zoom){const g=GROUPS[mode].find(g=>g[0]===zoom), a=all.filter(x=>x[mode]===zoom); el.innerHTML=BACK+rows(g[1],`${count(a.length)}, ${size(total(a))}. ${g[3]}.`,a);return}
+  el.innerHTML=`<h2>What the colors show</h2><p>The bigger the block, the more space it takes. Click a block for details, or a group to zoom in.</p>`+GROUPS[mode].map(g=>{const a=all.filter(x=>x[mode]===g[0]);return a.length?`<button class="key ${g[2]}" data-group="${g[0]}"><i></i><b>${esc(g[1])}</b><span class="size">${size(total(a))}</span><small>${count(a.length)}. ${esc(g[3])}.</small></button>`:''}).join('');
+}
+function render(){
+  const all=visible(); $('summary').textContent=`${count(all.length)}, ${size(total(all))}. Read on ${DATA.read}.`;
+  for(const m of ['by','via'])$('mode-'+m).setAttribute('aria-pressed',mode===m);
+  $('tip').hidden=true; draw(); side();
+}
+for(const m of ['by','via'])$('mode-'+m).onclick=()=>{mode=m;zoom='';render()};
+$('deps').onchange=()=>{zoom='';selected=-1;render()};
+$('search').oninput=e=>{query=norm(e.target.value.trim());selected=-1;render()};
+const back=()=>{if(selected>=0)selected=-1;else zoom=''};
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-item],[data-group],[data-rest],[data-back]'); if(!b)return;
+  if('back' in b.dataset)back();
+  else if(b.dataset.item)selected=+b.dataset.item;
+  else if(b.dataset.group){zoom=zoom===b.dataset.group?'':b.dataset.group;selected=-1}
+  else{const a=rests[b.dataset.rest]; if(zoom){$('side').innerHTML=BACK+rows(num(a.length)+' smaller items',size(total(a))+' in total.',a);return} zoom=a[0][mode];selected=-1}
+  render();
+});
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&(selected>=0||zoom)){back();render();return}
+  const t=e.target.closest?.('.tile'), d={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key]; if(!t||!d)return;
+  e.preventDefault(); const l=[...document.querySelectorAll('.tile')]; l[(l.indexOf(t)+d+l.length)%l.length].focus();
+});
+$('map').onpointermove=e=>{
+  const t=e.target.closest('.tile'), tip=$('tip'); if(!t||e.pointerType==='touch'){tip.hidden=true;return}
+  if(t.dataset.item){const x=ITEMS[t.dataset.item]; tip.innerHTML=`<b>${esc(x.name)}, ${size(x.bytes)}</b>${esc(cap(x.who))}`}
+  else{const a=rests[t.dataset.rest]; tip.innerHTML=`<b>${num(a.length)} smaller items, ${size(total(a))}</b>${zoom?'Click to list them':'Click to zoom into this group'}`}
+  tip.hidden=false; tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+'px'; tip.style.top=(e.clientY+18+tip.offsetHeight>innerHeight?e.clientY-tip.offsetHeight-10:e.clientY+18)+'px';
+};
+$('map').onpointerleave=()=>{$('tip').hidden=true};
+const resize=new ResizeObserver(draw); render(); resize.observe($('map'));
+}
+</script></body></html>
+'''
+
+if __name__ == "__main__":
+    sys.exit(main())
